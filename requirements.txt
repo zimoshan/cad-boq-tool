@@ -8,6 +8,7 @@ python-multipart==0.0.9
 
 # Data + ORM
 SQLAlchemy[asyncio]==2.0.32
+aiosqlite==0.22.1          # R-1 默认数据源 sqlite+aiosqlite 驱动（P0-2：Dockerfile 只装本文件，漏装则容器起不来）
 asyncpg==0.29.0
 psycopg[binary]==3.2.1
 alembic==1.13.2

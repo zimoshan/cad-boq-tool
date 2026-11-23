@@ -16,10 +16,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.binding.matcher import generate_candidates
+from app.binding.reviewer import ReviewError
 from app.binding.reviewer import confirm_binding as _confirm_binding
 from app.binding.reviewer import reject_binding as _reject_binding
 from app.binding.version_gate import build_version_report
-from webapi.services.base import NotFoundError, ServiceError
+from webapi.services.base import NotFoundError, ServiceError, run_sync
 
 
 # ===== P0-2: Refusal 缓存（generate 时写入，/refusals 端点读取） =====
@@ -36,45 +37,6 @@ def get_refusals(project_id: int) -> list[dict]:
     return _refusal_cache.get(project_id, [])
 
 
-def _log_negative_sample(
-    db: AsyncSession,
-    project_id: int,
-    candidate_id: int,
-    reason: str = "",
-) -> None:
-    """v1.0 §17：reject 时自动写 negative_sample（正负样本）"""
-    try:
-        # 从 binding_candidate 取字段
-        row = db.execute(
-            text("SELECT engineering_object_id, boq_item_id, method, confidence FROM binding_candidate WHERE id = :id"),
-            {"id": candidate_id},
-        ).first()
-        if not row:
-            return
-        # 写 negative_sample（alembic 0005 表）
-        from app.db import _SCHEMA  # noqa: F401
-
-        try:
-            db.execute(
-                text("""INSERT INTO negative_sample(project_id, engineering_object_id, boq_item_id, reason, confidence_at_reject, method, rejected_by, created_at)
-                       VALUES(:pid, :eoid, :boqid, :reason, :conf, :method, :rej_by, :ts)"""),
-                {
-                    "pid": project_id,
-                    "eoid": row[0],
-                    "boqid": row[1],
-                    "reason": reason,
-                    "conf": row[2] or 0,
-                    "method": row[3] or "LLM",
-                    "rej_by": "sysadmin",
-                    "ts": "",
-                },
-            )
-        except Exception:
-            pass  # 表不存在静默（Phase 0 早期）
-    except Exception:
-        pass
-
-
 async def generate_candidates_for_project(
     db: AsyncSession,
     project_id: int,
@@ -84,9 +46,9 @@ async def generate_candidates_for_project(
 ) -> dict[str, Any]:
     """包装 app/binding/matcher.generate_candidates"""
     try:
-        # matcher.generate_candidates 当前用同步 DB conn；Phase 0 业务层保持同步
-        # Service 层将同步结果包装为 Pydantic-friendly dict
-        result = generate_candidates(
+        # R-2：matcher 是同步 CPU + LLM 网络调用 → 放到工作线程，避免阻塞事件循环
+        result = await run_sync(
+            generate_candidates,
             project_id=project_id,
             sheet_id=sheet_id,
             use_llm=use_llm,
@@ -146,15 +108,24 @@ async def confirm_binding(
     candidate_id: int,
     by_user: str = "sysadmin",
 ) -> dict[str, Any]:
-    """包装 app/binding/reviewer.confirm_binding"""
+    """包装 app/binding/reviewer.confirm_binding
+
+    R-3：原实现以 (candidate_id=, by_user=) 调用 reviewer.confirm_binding(project_id, candidate_id, ...)
+    → 必然 TypeError，又被包成 404。现先取候选的 project_id 再在工作线程中确认。
+    """
+    from app import db as app_db
+
+    cand_row = await run_sync(app_db.get_candidate, candidate_id)
+    if cand_row is None:
+        raise NotFoundError("Candidate", candidate_id)
     try:
-        result = _confirm_binding(candidate_id=candidate_id, by_user=by_user)
-        return result
-    except Exception as e:
+        return await run_sync(_confirm_binding, cand_row.project_id, candidate_id)
+    except ReviewError as e:
         # _accepted_block_boq 抛 ReviewError（已绑定其他 BOQ）→ 409 Conflict
         if "已绑定" in str(e) or "already bound" in str(e).lower():
             raise ServiceError(str(e), status_code=409, code="duplicate_binding") from e
-        raise NotFoundError("Candidate", candidate_id) from e
+        # 非 PENDING / 工程对象缺失 / 无锚点等业务拒绝 → 409（原来误报 404）
+        raise ServiceError(str(e), status_code=409, code="binding_confirm_rejected") from e
 
 
 async def reject_binding(
@@ -166,36 +137,15 @@ async def reject_binding(
     """包装 app/binding/reviewer.reject_binding
 
     v1.0 §17：reject 时自动写 negative_sample 表
+    R-3（2026-11-23）：负样本写入下沉到 reviewer.reject_binding（同一 SQLite 连接、字段对齐、
+    失败有日志 + 返回 negative_sample_logged），这里只负责线程调度与错误映射。
     """
     try:
-        result = _reject_binding(candidate_id=candidate_id, reason=reason, by_user=by_user)
-        # 写 negative_sample（best-effort，失败不影响主流程）
-        try:
-            from app import db as app_db
-
-            with app_db.get_conn() as conn:
-                row = conn.execute(
-                    "SELECT project_id, engineering_object_id, boq_item_id, method, confidence FROM binding_candidate WHERE id=?",
-                    (candidate_id,),
-                ).fetchone()
-            if row:
-                project_id = row["project_id"]
-                with app_db.get_conn() as conn:
-                    conn.execute(
-                        "INSERT INTO negative_sample(project_id, engineering_object_id, boq_item_id, reason, confidence_at_reject, method, rejected_by) VALUES(?,?,?,?,?,?,?)",
-                        (
-                            project_id,
-                            row["engineering_object_id"],
-                            row["boq_item_id"],
-                            reason,
-                            row["confidence"] or 0,
-                            row["method"] or "LLM",
-                            by_user,
-                        ),
-                    )
-        except Exception:
-            pass
-        return result
+        return await run_sync(_reject_binding, candidate_id, reason or "人工拒绝", by_user)
+    except ReviewError as e:
+        if "不存在" in str(e):
+            raise NotFoundError("Candidate", candidate_id) from e
+        raise ServiceError(str(e), status_code=409, code="binding_reject_rejected") from e
     except Exception as e:
         raise ServiceError(f"Reject binding failed: {e}", code="binding_reject_error") from e
 
@@ -300,11 +250,9 @@ async def list_negative_samples(
         sql += " AND method = :method"
         args["method"] = method
     sql += f" ORDER BY id DESC LIMIT {int(limit)}"
-    try:
-        result = await db.execute(text(sql), args)
-        return [dict(row._mapping) for row in result]
-    except Exception:
-        return []
+    # R-3：不再吞异常——表缺失说明 schema 未初始化，应当暴露而非返回空列表
+    result = await db.execute(text(sql), args)
+    return [dict(row._mapping) for row in result]
 
 
 async def get_evaluation_report(db: AsyncSession, project_id: int) -> dict[str, Any]:

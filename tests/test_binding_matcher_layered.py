@@ -50,15 +50,15 @@ def _make(match_rule=(), hist=(), semantic=(), rejected=(), llm_out=None,
     dbm.get_boq_items.return_value = list(boq if boq is not None else list(_BOQ))
     dbm.create_binding_candidate.side_effect = rec
 
-    fakes = dict(
-        db=dbm,
-        already_bound=lambda eo: eo.id in bound,
-        _rejected_pairs=mock.MagicMock(side_effect=lambda pid, eo: set(rejected)),
-        historical_confirmed=mock.MagicMock(side_effect=lambda pid, eo: list(hist)),
-        match_rule=mock.MagicMock(side_effect=lambda pid, eo, items=None: list(match_rule)),
-        semantic_candidates=mock.MagicMock(side_effect=lambda pid, eo: list(semantic)),
-        _boq_top_n_for_llm=mock.MagicMock(side_effect=lambda pid, eo, top_n=None: list(fallback)),
-    )
+    fakes = {
+        "db": dbm,
+        "already_bound": lambda eo: eo.id in bound,
+        "_rejected_pairs": mock.MagicMock(side_effect=lambda pid, eo: set(rejected)),
+        "historical_confirmed": mock.MagicMock(side_effect=lambda pid, eo: list(hist)),
+        "match_rule": mock.MagicMock(side_effect=lambda pid, eo, items=None: list(match_rule)),
+        "semantic_candidates": mock.MagicMock(side_effect=lambda pid, eo: list(semantic)),
+        "_boq_top_n_for_llm": mock.MagicMock(side_effect=lambda pid, eo, top_n=None: list(fallback)),
+    }
     # 始终打桩：避免走到真实 llm_rerank（会连真实配置/DB）。
     # llm_out 未给时模拟「LLM 无产出 → base 原样保底」。
     out = list(llm_out) if llm_out is not None else None

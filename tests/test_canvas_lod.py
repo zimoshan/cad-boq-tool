@@ -34,7 +34,7 @@ def _insert(block: str) -> dict:
 
 
 def test_lod_merges_block_into_single_path():
-    item = C.make_block_lod_item(_insert("EQ-FAN"), 42, (255, 0, 0), _sample_block())  # noqa: _insert 无 eid
+    item = C.make_block_lod_item(_insert("EQ-FAN"), 42, (255, 0, 0), _sample_block())  # _insert 无 eid
     assert isinstance(item, QGraphicsPathItem)
     assert not item.path().isEmpty()
     assert item.data(C.DATA_ENTITY_ID) == 42
@@ -53,7 +53,7 @@ def test_lod_text_only_block_falls_back_to_cross():
 
 def test_group_render_unchanged():
     """非 LOD（小图）路径仍走分组版，子项数等于块定义子项数。"""
-    g = C.make_block_group(_insert("EQ-FAN"), 9, (0, 255, 0), _sample_block(), None)  # noqa: _insert 无 eid
+    g = C.make_block_group(_insert("EQ-FAN"), 9, (0, 255, 0), _sample_block(), None)  # _insert 无 eid
     assert isinstance(g, QGraphicsItemGroup)
     assert len(g.childItems()) == 3
     assert g.data(C.DATA_ENTITY_ID) == 9

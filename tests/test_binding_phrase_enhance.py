@@ -58,7 +58,6 @@ class RulePhraseWeightTest(unittest.TestCase):
         self.assertTrue(any("块名≈" in h for h in hits))
 
     def test_unrelated_no_phrase(self):
-        eo = self._eo()
         _, hits = rm._score_boq(
             "PS-01 单相插座 16A 个", ["CAM", "DOME"],
             "CCTV", "4MP",

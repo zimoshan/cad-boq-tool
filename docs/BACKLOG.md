@@ -91,6 +91,7 @@
 - [x] **P0-8 B3 块几何外置**（v2.0 §2.3：`sheet.blocks_json` 34MB → `block_geometry/<sha256>.parquet`）✅ 2026-09-06（commit `ba1cb40`，app/cad/block_geometry_store.py + db.py update_sheet_blocks 智能路由 + 向后兼容）
 - [x] **P0-9 B4 空间列 + 视口查询**（v2.0 §2.4：`entity` 加 min_x/max_x/min_y/max_y + PostGIS geometry + `/api/cad/viewport?bbox=`）✅ 2026-09-06（commit `7b71bee`，db.py replace_entities 14 列 + 旧 schema 兼容回退 + webapi/services/cad.py query_viewport 已用 GIST 索引）
 - [x] **P0-10 B5 S1 DWG 无头转换**（[dwg.py](app/cad/dwg.py) 加 accoreconsole 路径 + Linux ODA 二进制）✅ 2026-09-06（跨平台 ODA_EXE_NAME + find_accoreconsole + Linux 路径）
+  - 2026-11-23 注：Docker 镜像未装任何转换器，Linux 生产链路未闭环；用户决策**不再依赖 ODA 转换，改为 DWG 直读** → 由 R-4 承接，本项仅保留为 Windows 开发期回退路径
 - [x] **P0-11 B5 S3 单位标定**（drawing.units 字段 + INSUNITS 自动检测）✅ 2026-09-06（ParsedDrawing.units/insunits_code + _detect_units + INSUNITS_MAP 8 编码）
 - [x] **P0-12 B5 S4 归一化 + 黑名单**（型号词表 + DETAIL/LEGEND 层黑名单 v2.0 §5.1）✅ 2026-09-06（_classify_drawing_type 5 分类 + LAYER_BLACKLIST_KEYWORDS 14 关键词）
 - [x] **P0-13 B5 S5 跨图去重并集**（`_tray_pts.json` 思路 → `cross_sheet_dedup` 表 + 算法）✅ 2026-09-06（cross_sheet_dedup.py 新增 + bbox 重叠 ≥0.5 贪心聚类）
@@ -137,9 +138,10 @@
 - [x] **Phase 1 · 数据资产闸门**（#16 可核性表实现 + #3 测试数据通路 + ADR-06 Dataset 整理）✅ 2026-09-07
   - [x] P1-1 Takability 完整实现（6 状态语义细化：按 mapping count + 图纸黑名单 + 版本冲突 + 暂定标注）✅ 2026-09-07（[app/boq/writeback.py](app/boq/writeback.py) classify_takability 6 态 + [tests/test_takability.py](tests/test_takability.py) 11 case，280 测试全绿）
   - [x] P1-2 Dataset DB 化：test_data_registry 表（alembic 0003）+ DB/JSON 双后端（env `TEST_DATA_BACKEND` 切换，JSON 本地 fallback）✅ 2026-09-07（[webapi/services/dataset.py](webapi/services/dataset.py) TestDataRegistry + [routers/dataset.py](webapi/routers/dataset.py) 4 端点接 DB 路径）
-  - [ ] P1-3 `D:\ifc_2026-08-24_0536` 数据资产整理（ADR-06：37 电气 + 6 机械 + 26 建筑 + 医疗 → `datasets/lbh/` 归档）⬜（需真实文件，用户手动）
+  - [ ] P1-3 `D:\ifc_2026-08-24_0536` 数据资产整理（ADR-06：37 电气 + 6 机械 + 26 建筑 + 医疗 → `datasets/lbh/` 归档）🚧（2026-11-23 用户决策：先由工具解析生成初稿，再人工校验形成真值集 → 由 R-5 承接）
   - [x] P1-4 webui Vite dev 验证（`npm install` + `npm run dev`）✅ 2026-09-07（Node 20.20.2 + node_modules 已装 + `npm run build` 通过 + dev server :5173 HTTP 200；修复 3 个 TS 编译错误：BindingWorkbench 手写类型→生成类型 + 删除未用 `api`/`setCandidates`）
 - [x] **Phase 2 · FastAPI 后端 + JobManager + SSE + RBAC + 全部 Service 路由** ✅ 2026-09-07（commit `4a40174`：11 routers ~42 端点 + JobManager 内存版 + SSE 流 + cancel/cleanup/stats + RBAC `@requires`；**任务注册表闭环**：`webapi/jobs/tasks.py` 6 任务 + `GET /api/jobs/tasks` + `submit_by_name` + to_dict 排除 `__func__`；测试 292 全绿；**剩余 Job 状态持久化 PG 移入 Phase 4**）
+  - 2026-11-23 回填：Job 持久化在 Phase 4 未落地；ADR-05「CPU 密集走 to_thread/ProcessPool」在 webapi 内 0 处实现，同步业务调用阻塞事件循环 → 由 R-2 承接（Phase 2 主体功能保留 ✅，此两项不计入）
 - [x] **Phase 3 · React + Canvas 2D 渲染器**（1.2 万小图先验 → 7.9 万，最大风险项）✅ 2026-09-07
   - 开工前置调研（2026-09-07 已做）：v2.0 §7.2 渲染管线对照 `app/ui/canvas.py` 逐函数翻译；Canvas 2D + SpatialGrid + LOD；79,424 实体在 Canvas 2D 舒适区（阈值 10 万才 WebGL）；先 sheet 73（1.2 万）验证再上 7.9 万；目标平移 ≥30fps / 大图视口 <500ms（节流 250ms）
   - **契约偏差决策**：沿用 `POST /api/cad/viewport`（body bbox）——前端 client + 后端双引擎已按此对齐，不迁移到 v2.0 的 `GET /api/drawings/{sid}/viewport`
@@ -154,7 +156,8 @@
     - **数据异常**：sheet 74/75 各 9 个 FURN-MED `ameliyat masası` INSERT 坐标 223 亿（DWG 源污染），bench 用 ±500k 过滤真实内容 bbox 验收，前端首批 5000 行不含 outlier
   - [x] **P3-5 观感验收** ✅ 2026-09-07（截图 artifacts/phase3_visual/）：深色主题 + 图层彩色线（LINE=#8899aa / INSERT=#aa88dd 等）+ LOD0 矩形先行 + LOD1 完整几何 + **点击选中高亮（#ffcc00 金色 + 2.5px 加粗）** + 滚轮缩放平滑（factor 1.15/0.87）+ 状态栏显示选中实体 ID/图层/类型/bbox
   - v1.0 §13 铁律：禁止"全部 Entity JSON → DOM/SVG"；流程：metadata → 图 → LOD0 → viewport 局部请求 → LOD1/2 → 选中再拉完整属性（已实现 LOD0 bbox 先行 + 视口请求）
-- [x] **Phase 4 · 业务闭环联调 + Excel 保真回写契约**（v2.0 §6.4）✅ 2026-09-07
+- [ ] **Phase 4 · 业务闭环联调 + Excel 保真回写契约**（v2.0 §6.4）🚧（2026-11-23 回填，原标 ✅ 2026-09-07）
+  - 回填原因：W1–W6 回写保真已验收，但 ADR-07 出口标准「LBH 电气专业重现 66.4% 核对率 / 140 条吻合」**未执行**（结构专业 17/19 回写验证的是保真，不是算量准确率）→ 由 R-5 承接；webapi↔app 跨库数据不一致 → R-1（见 A.11）
   - W1 保公式加载 `data_only=False` ✅（`app/boq/writeback.py` `writeback_to_excel()`）
   - W2 只写新增列（max_col+1 / 已有 measured_qty 列复用幂等），原表列零改动 ✅
   - W3 新增表头新样式对象（不克隆 StyleProxy）✅
@@ -170,11 +173,13 @@
   - [x] P4-4 [BOQTable.tsx](webui/src/components/BOQTable.tsx) "↩ 回写 Excel" 按钮 + W1-W6 完整性摘要（written/verified/integrity/SHA/target_col）✅ 2026-09-07
   - [x] P4-5 闭环实操验收：`BOQ-004_Structural_回填.xlsx` 副本 → writeback-to-excel → **19/19 写入 verified=True**（8 公式/19 合并/冻结 A10 diff=0）+ client `writebackToExcel` 方法 ✅ 2026-09-07
   - [x] W5 锁文件验收 ✅ 2026-09-07（ctypes CreateFileW dwShareMode=0 独占锁 → `_safe_save` PermissionError 自动回退 `_takeoff/`；`scripts/test_w5_lockfile.py` 可复现）
-- [x] **Phase 5 · AI**（Candidate Union/Embedding/审核/正负样本/置信度校准/规格匹配）✅ 2026-09-07
+- [ ] **Phase 5 · AI**（Candidate Union/Embedding/审核/正负样本/置信度校准/规格匹配）🚧（2026-11-23 回填，原标 ✅ 2026-09-07：P5-2 未生效、P5-3 口径错误）
   - [x] **P3-6 spec_match 落地业务层** ✅ 2026-09-07（[app/binding/spec_match.py](app/binding/spec_match.py) 新建：EXACT / NORMALIZED_EQUAL / COMPATIBLE / UNKNOWN / CONFLICT 5 状态 + 关键参数冲突（MP/DN/AWG/V/A）判定；[webapi/services/spec_match.py](webapi/services/spec_match.py) 改为转发实现（v2，业务逻辑归 app 层，webapi 仅包装，保持旧 import 兼容）；[reviewer.py](app/binding/reviewer.py) 确认前跑 match_spec → 返回 spec_match_status/detail）
   - [x] **matcher._write_final Confidence Calibration 接线** ✅ 2026-09-07（[matcher.py](app/binding/matcher.py) `_write_final` 对每个候选：rule_score/embedding/LLM 分数 + spec_match 得分（EXACT=1.0 … CONFLICT=0.0）+ 历史准确率 + top1-top2 margin + has_conflict → `CalibrationInput` → `calibrate()` 产出校准置信度写入候选；兼容 BoqItem 对象与 dict mock 两种形态）
-  - [x] **P5-2 负样本闭合** ✅ 2026-09-07：reject 自动写 `negative_sample`（confidence_at_reject/method/rejected_by）+ `GET /api/binding/negative-samples` 查询端点（method/limit 过滤）
-  - [x] **P5-3 评测闭环** ✅ 2026-09-07：`GET /api/binding/evaluation` 按 method 分层 precision/recall（binding_candidate 状态统计）+ NegativeSampleRead/EvaluationReport schema
+  - [ ] **P5-2 负样本闭合** 🚧（2026-11-23 回填，原标 ✅ 2026-09-07）：reject 自动写 `negative_sample`（confidence_at_reject/method/rejected_by）+ `GET /api/binding/negative-samples` 查询端点（method/limit 过滤）
+    - 回填原因：`webapi/services/binding.py` `_log_negative_sample` 对 AsyncSession 未 await、conf/method 字段错位、无 commit、双层 `except: pass` 吞异常；`reject_binding` 写入业务层 SQLite，而 SQLite schema 无 `negative_sample` 表 → 实际 0 行写入。修复见 R-3（A.11）
+  - [ ] **P5-3 评测闭环** 🚧（2026-11-23 回填，原标 ✅ 2026-09-07）：`GET /api/binding/evaluation` 按 method 分层 precision/recall（binding_candidate 状态统计）+ NegativeSampleRead/EvaluationReport schema
+    - 回填原因：当前 precision = ACCEPTED/(ACCEPTED+REJECTED)，是**人工采纳率**而非对照真值的准确率；R-5 真值集落地后改为对真值评测（新增 `precision_vs_truth`，原字段语义更名 `acceptance_rate`）
   - [x] **规匹配审查链** ✅ 2026-09-07：`confirm_binding()` 前置 spec match 检查（CONFLICT 不阻断但带 needs_review 标记返回）+ 跨图 SUPERSEDED 后仍保留 spec 明细
   - 测试：`tests/test_spec_match.py`（5 状态 + needs_review）+ test_binding_matcher_layered/test_candidate_union_calibration_geometry 全绿；**全量 314 passed**
 - [x] **Phase 6 · 工程化**（版本冲突/跨专业索引/组级降级/indexer/CI/CD）✅ 2026-09-08
@@ -199,6 +204,31 @@
     - 已完成（2026-09-07）：**pytest 327 passed**；**ruff check + format 全部通过**（修复 8 处 + 11 个历史文件 formatting，证实 CI 此前从未实跑）；**前端 typecheck + build 通过**（修复 types.ts 缺 include_geom → 重新生成 openapi.json + typegen）；`pip install -e .` 可装（pyproject 完整）。
     - 实跑（2026-09-08）：`git push origin main`（10 提交）→ GitHub Actions run 34189326208 **全部 5 项 Job 全绿**：lint (ruff) 8s、backend 3.12 1m30s、backend 3.11 1m14s、frontend (Node 20) 17s。**CI 历史首次全绿**（此前 run 34057574046 / 34056580031 均 failure）。
     - 验收：push 后 CI 三项 Job 全绿（backend 3.11/3.12 + PostGIS / frontend / ruff）✅ 2026-09-08。
+
+#### A.11 · 2026-11-23 架构评审整改
+
+> 来源：2026-11-23 架构可行性评审（HEAD `ce53e11`）。用户决策：① 数据源按推荐取性能需求最小方案；② 事件循环与静默失败按推荐修复；③ DWG 改直读、不调 ODA；④ 先解析再人工校验形成真值集；⑤ BACKLOG 状态回填（已完成，见 Phase 2/4/5、P0-10、P1-3 回填注记）。
+
+- [ ] **R-1 统一运行时数据源：SQLite 单库（WAL）** ｜ P0 ｜ 🚧 2026-11-23
+  - 现状：app 业务层同步 sqlite3 写 `~/.cad-boq-tool/projects.db`；webapi 默认连 PG（asyncpg）→ 两库各写各的，绑定候选/提取/算量结果在 PG 部署下读不到。ADR-02（SQLite）与 §6 技术栈（PG）互相矛盾。
+  - 方案（性能需求最小）：运行时**只用一个 SQLite 文件**，webapi 默认 `sqlite+aiosqlite:///<DB_PATH>` 与业务层共用；连接时统一 `journal_mode=WAL` + `busy_timeout` + `foreign_keys=ON`；PG/PostGIS 降为 compose 可选 profile（`with-pg`），不再是默认依赖；`app/db.py` 补 `negative_sample` 表；ADR-02 / §6 技术栈同步改写。理由：单用户局域网、单进程，SQLite WAL 读并发足够，省掉 PG 容器（约 200–500MB 常驻内存）和跨库同步。
+  - 验收：① 未设 `DATABASE_URL` 时 webapi 与 app 指向同一文件（单测断言路径一致）；② 业务层写入的 binding_candidate 可经 `GET /api/binding/candidates` 读出（集成测试，真实 SQLite）；③ `docker compose up` 默认不启动 postgis；④ ADR-02 与 §6 无矛盾。
+- [ ] **R-2 CPU/LLM 任务移出事件循环 + Job 状态落库** ｜ P0 ｜ 🚧 2026-11-23
+  - 现状：service 层 async 函数内同步调用 matcher/reviewer/takeoff，阻塞事件循环；webapi 内 to_thread/ProcessPool 0 处；Job 只在内存。
+  - 方案：webapi service 调用同步业务函数一律经 `anyio.to_thread.run_sync`（业务层 `threading.local` 连接天然按线程隔离）；JobManager 执行同步任务同样走线程；Job 终态写 SQLite `job_record` 表，重启后可查历史。
+  - 验收：① webapi/services 中对 app 同步重函数的直接调用为 0（grep 检查）；② 测试：长任务运行期间 `/api/health` 响应 <200ms；③ 重启后 `GET /api/jobs/{id}` 可查已完成 job。
+- [ ] **R-3 负样本写入修复 + 静默吞异常清理** ｜ P0 ｜ 🚧 2026-11-23
+  - 现状：见 P5-2 回填原因；webapi 内 `except Exception: pass` 类 20 处（binding 13 / audit 4 / cad 1 / session 1 / casbin 1）。
+  - 方案：删除错误的 `_log_negative_sample`；`reject_binding` 在业务线程内用同一 SQLite 连接读候选→写 negative_sample→commit，字段对齐（confidence→confidence_at_reject，method→method）；失败记 `logger.exception` 并在响应带 `negative_sample_logged=false`；其余 `except: pass` 逐个改为「明确异常类型 + 日志」或删除。
+  - 验收：① 单测：reject 后 negative_sample 新增 1 行且 confidence/method 正确；② 写入失败时日志可见、响应标记 false；③ webapi 内裸 `except Exception: pass` = 0。
+- [ ] **R-4 DWG 直读（去 ODA 依赖）** ｜ P1 ｜ 🚧 2026-11-23（调研中）
+  - 现状：Linux 镜像无转换器；ezdwg 0.5.0 在部分 DWG 上解码失败（tests/conftest.py collect_ignore 注记）。
+  - 方案：调研直读组件（ezdwg / LibreDWG / ACadSharp 等）→ 选主读 + 备读引擎；与已有 DXF（ezdxf）做实体计数/长度/块计数对拍；GPL 组件仅以子进程 CLI 隔离调用。
+  - 验收：① 调研报告入 `docs/`；② LBH 样本 DWG 直读成功率与对拍偏差有数据；③ Docker 镜像无 ODA 也能完成解析。
+- [ ] **R-5 LBH 真值数据集（解析初稿 + 人工校验）** ｜ P0 ｜ 🚧 2026-11-23
+  - 现状：P1-3 未做；`data/cad_boq.db` 0 字节；无真值，准确率无依据。
+  - 方案：工具批量解析 `D:\ifc_2026-08-24_0536` → 按专业输出「BOQ 条目 × 图纸实测量 × 证据（图层/块/实体数）」校验表（xlsx，含 人工结论/修正值/备注 列）→ 用户逐条校验 → 回收为 `datasets/lbh/truth/*.json` 真值集 → 跑 ADR-07 口径（电气 66.4% / 140 条）。
+  - 验收：① 校验表生成且每行有证据列；② 用户校验完成的真值集入库并有 manifest；③ 基于真值的 precision/recall 报告产出。
 
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 

@@ -5,22 +5,74 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # 必过：R-1 运行时默认配置（SQLite 单库，无 PG 服务）
+  # P0-1（2026-11-23）：原 CI 只跑 PG，测的是生产默认不走的路径
+  # P0-2：只按 requirements.txt 安装（与 Dockerfile 一致），pyproject / requirements 漂移在这里暴露
+  # ---------------------------------------------------------------------------
   backend-tests:
-    name: backend (Python ${{ matrix.python-version }})
+    name: backend sqlite (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12"]
+    env:
+      AUTH_MODE: no_login
+      SECRET_KEY: test-secret-key-for-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies (requirements.txt only, same as Dockerfile)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pytest-cov
+
+      - name: Verify FastAPI app loads with requirements.txt only
+        run: |
+          python -c "from webapi.main import app; print('FastAPI app loaded:', app.title, '| routes:', len(app.routes))"
+
+      - name: Run tests with coverage
+        # python -m pytest：把仓库根目录放进 sys.path（未 pip install -e .）
+        run: |
+          python -m pytest tests/ -v --tb=short \
+            --cov=webapi --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml
+
+      - name: Upload coverage to Codecov
+        if: matrix.python-version == '3.12'
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          fail_ci_if_error: false
+          verbose: true
+        continue-on-error: true
+
+  # ---------------------------------------------------------------------------
+  # 可选：PG / PostGIS 回归（compose profile with-pg）。失败不阻断合并
+  # ---------------------------------------------------------------------------
+  backend-tests-pg:
+    name: backend postgis (optional)
+    runs-on: ubuntu-latest
+    continue-on-error: true
     services:
       postgis:
         image: postgis/postgis:16-3.4
         env:
           POSTGRES_DB: cadboq_test
           POSTGRES_USER: cadboq_test
-          POSTGRES_PASSWORD: test
+          POSTGRES_PASSWORD: cadboq_test
           TZ: Asia/Shanghai
         ports:
           - 5432:5432
@@ -31,20 +83,16 @@ jobs:
           --health-retries 5
     env:
       AUTH_MODE: no_login
-      DATABASE_URL: postgresql+asyncpg://cadboq_test:test@localhost:5432/cadboq_test
-      DATABASE_URL_SYNC: postgresql+psycopg://cadboq_test:test@localhost:5432/cadboq_test
+      DATABASE_URL: postgresql+asyncpg://cadboq_test:cadboq_test@localhost:5432/cadboq_test
+      DATABASE_URL_SYNC: postgresql+psycopg://cadboq_test:cadboq_test@localhost:5432/cadboq_test
       SECRET_KEY: test-secret-key-for-ci
-      LOG_DIR: /tmp/cad-boq-ci-logs
-      DRAWING_CACHE_DIR: /tmp/cad-boq-ci-cache
-      EMBEDDING_CACHE_DIR: /tmp/cad-boq-ci-cache
-      BLOCK_GEOMETRY_DIR: /tmp/cad-boq-ci-cache
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Python ${{ matrix.python-version }}
+      - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
           cache: pip
 
       - name: Install dependencies
@@ -56,36 +104,16 @@ jobs:
 
       - name: Enable PostGIS extension
         run: |
-          PGPASSWORD=test psql -h localhost -U cadboq_test -d cadboq_test -c "CREATE EXTENSION IF NOT EXISTS postgis;"
-          PGPASSWORD=test psql -h localhost -U cadboq_test -d cadboq_test -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'
+          PGPASSWORD=cadboq_test psql -h localhost -U cadboq_test -d cadboq_test -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+          PGPASSWORD=cadboq_test psql -h localhost -U cadboq_test -d cadboq_test -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'
 
       - name: Run alembic migrations
         run: |
           alembic upgrade head
 
-      - name: Run tests with coverage
+      - name: Run tests
         run: |
-          pytest tests/ \
-            --ignore=tests/test_canvas_lod.py \
-            --ignore=tests/test_dwg_first.py \
-            -v --tb=short \
-            --cov=webapi --cov=app \
-            --cov-report=term-missing \
-            --cov-report=xml \
-            --cov-report=html
-
-      - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
-        uses: codecov/codecov-action@v4
-        with:
-          files: ./coverage.xml
-          fail_ci_if_error: false
-          verbose: true
-        continue-on-error: true
-
-      - name: Verify FastAPI app starts
-        run: |
-          python -c "from webapi.main import app; print('FastAPI app loaded:', app.title, '| routes:', len(app.routes))"
+          python -m pytest tests/ -v --tb=short
 
   frontend-build:
     name: frontend (Node 20)

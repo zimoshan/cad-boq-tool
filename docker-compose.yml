@@ -20,9 +20,11 @@ services:
     env_file:
       - env.example                    # 默认用 env.example（生产应改为 .env）
     environment:
-      # 容器内连 postgis 用 docker network DNS 名
-      DATABASE_URL: postgresql+asyncpg://cadboq:cadboq_dev@postgis:5432/cadboq
-      DATABASE_URL_SYNC: postgresql+psycopg://cadboq:cadboq_dev@postgis:5432/cadboq
+      # R-1（2026-11-23）：默认单一 SQLite（WAL），数据库文件落在持久卷 cadboq-data
+      CAD_BOQ_DATA_DIR: /var/lib/cad-boq
+      # 启用 PG 时：docker compose --profile with-pg up，并取消下面两行注释
+      # DATABASE_URL:postgresql+asyncpg://cadboq:cadboq_dev@postgis:5432/cadboq
+      # DATABASE_URL_SYNC:postgresql+psycopg://cadboq:cadboq_dev@postgis:5432/cadboq
       # 容器内日志/缓存
       LOG_DIR: /var/log/cad-boq
       DRAWING_CACHE_DIR: /var/lib/cad-boq/drawing_cache
@@ -31,17 +33,15 @@ services:
     volumes:
       - cadboq-data:/var/lib/cad-boq
       - cadboq-logs:/var/log/cad-boq
-    depends_on:
-      postgis:
-        condition: service_healthy
     networks:
       - cadboq-net
 
-  # ---------- PostgreSQL 16 + PostGIS 3.4 ----------
+  # ---------- PostgreSQL 16 + PostGIS 3.4（可选，R-1 后默认不启动） ----------
   postgis:
     image: postgis/postgis:16-3.4
     container_name: cadboq-postgis
     restart: unless-stopped
+    profiles: ["with-pg"]            # docker compose --profile with-pg up
     environment:
       POSTGRES_DB: cadboq
       POSTGRES_USER: cadboq
@@ -51,8 +51,8 @@ services:
       # 性能：64MB shared_buffers（小数据集可调大）
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
     ports:
-      # 暴露 5432 方便宿主 psql 连入排查
-      - "5432:5432"
+      # 仅绑定宿主回环地址，方便本机 psql 排查，不暴露到局域网
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgis-data:/var/lib/postgresql/data
       - ./migrations/initdb.d:/docker-entrypoint-initdb.d:ro    # 自动建 PostGIS 扩展

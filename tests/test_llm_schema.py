@@ -31,8 +31,10 @@ class BindingSchemaTest(unittest.TestCase):
     def test_no_match_with_selected_invalid(self):
         """no_match=true 却还给出 selected/备选 → 拒绝"""
         js = '{"selected_boq_id":"A-01","confidence":0.1,"no_match":true,"alternative_boq_ids":["B-02"]}'
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception) as ctx:
             parse_binding_suggestion(js, allowed_boq_ids=["A-01", "B-02"])
+        # 必须是业务校验拒绝，而不是代码缺陷（B017：裸 Exception 会把 TypeError 等也当成"通过"）
+        self.assertNotIsInstance(ctx.exception, (TypeError, AttributeError, KeyError, NameError))
 
     def test_selected_not_in_allowed_rejected(self):
         """selected 不在候选集 → 拒绝（no_match=false 时）"""

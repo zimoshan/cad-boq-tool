@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.cad.cad_parser import parse_dxf
 from app.cad.reader import read_cad
 from webapi.config import get_settings
-from webapi.services.base import NotFoundError, ServiceError
+from webapi.services.base import NotFoundError, ServiceError, run_sync
 
 
 async def parse_cad_file(
@@ -34,10 +34,9 @@ async def parse_cad_file(
         raise NotFoundError("File", file_path)
 
     try:
-        # 包装 app/cad/reader.read_cad
-        read_cad(file_path)
-        # 包装 app/cad/cad_parser.parse_dxf
-        parsed = parse_dxf(file_path)
+        # R-2：DWG/DXF 解析是 CPU 密集同步调用 → 工作线程
+        await run_sync(read_cad, file_path)
+        parsed = await run_sync(parse_dxf, file_path)
     except Exception as e:
         raise ServiceError(f"CAD parse failed: {e}", code="cad_parse_error") from e
 

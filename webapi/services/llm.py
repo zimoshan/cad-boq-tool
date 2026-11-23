@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.takeoff.llm_backends import LLMConfig, create_backend
 from webapi.config import get_settings
-from webapi.services.base import ServiceError
+from webapi.services.base import ServiceError, run_sync
 
 
 async def get_llm_settings(db: AsyncSession) -> dict[str, Any]:
@@ -61,7 +61,7 @@ async def update_llm_settings(db: AsyncSession, updates: dict[str, Any]) -> dict
     set_clauses = [f"{k} = :{k}" for k in updates if k in allowed_keys]
     if not set_clauses:
         return await get_llm_settings(db)
-    set_clauses.append("updated_at = now()")
+    set_clauses.append("updated_at = CURRENT_TIMESTAMP")  # SQLite/PG 通用
     sql = f"UPDATE llm_settings SET {', '.join(set_clauses)} WHERE id = 1"
     params = {k: v for k, v in updates.items() if k in allowed_keys}
     try:
@@ -92,7 +92,7 @@ async def chat_completion(
             max_tokens=settings.llm_max_tokens,
         )
         backend = create_backend(config)
-        output = backend.chat(system=system, user=user, images=images or [])
+        output = await run_sync(backend.chat, system=system, user=user, images=images or [])  # R-2：LLM 网络调用不占事件循环
         return {
             "task_type": task_type,
             "model": config.ollama_model,

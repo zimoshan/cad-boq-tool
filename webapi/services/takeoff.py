@@ -9,7 +9,7 @@ from typing import Any
 
 from app.takeoff.folder_pipeline import run_folder_pipeline
 from app.takeoff.orchestrator import takeoff_pipeline
-from webapi.services.base import ServiceError
+from webapi.services.base import ServiceError, run_sync
 
 
 async def run_single_sheet_takeoff(
@@ -19,7 +19,7 @@ async def run_single_sheet_takeoff(
 ) -> dict[str, Any]:
     """单图 takeoff（6 阶段管线）"""
     try:
-        result = takeoff_pipeline(project_id=project_id, sheet_id=sheet_id)
+        result = await run_sync(takeoff_pipeline, project_id=project_id, sheet_id=sheet_id)  # R-2
         return {
             "project_id": project_id,
             "sheet_id": sheet_id,
@@ -38,7 +38,7 @@ async def run_folder_takeoff(
     if not folder_path:
         raise ServiceError("folder_path required", code="invalid_input") from None
     try:
-        result = run_folder_pipeline(project_id=project_id, folder_path=folder_path)
+        result = await run_sync(run_folder_pipeline, project_id=project_id, folder_path=folder_path)  # R-2
         return {
             "project_id": project_id,
             "folder_path": folder_path,

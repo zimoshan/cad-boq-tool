@@ -9,11 +9,16 @@ import os
 import sqlite3
 import threading
 import time
+from dataclasses import fields as _dc_fields
 
 from .config import DB_PATH
 from .models import BindingCandidate, BoqItem, EngineeringObject, Entity, LlmRun, Mapping, Project, Sheet, SymbolLibrary
 
 logger = logging.getLogger(__name__)
+
+# P0-3：entity 表比 Entity dataclass 多 min_x..max_y 列（空间过滤用）。
+# 读侧只取 dataclass 已声明的字段，避免 `Entity(**row)` 因多余列抛 TypeError。
+_ENTITY_ROW_FIELDS = frozenset(f.name for f in _dc_fields(Entity)) - {"bbox", "color"}
 
 # 线程本地连接池（P0-b 性能优化）：每线程复用一条连接，避免热路径频繁 sqlite3.connect()
 _thread_local = threading.local()
@@ -237,48 +242,67 @@ CREATE TABLE IF NOT EXISTS symbol_library (
 );
 CREATE INDEX IF NOT EXISTS idx_symlib_block ON symbol_library(block_name);
 CREATE INDEX IF NOT EXISTS idx_symlib_layer ON symbol_library(layer_name);
+
+-- R-3（2026-11-23）：负样本表（与 alembic 0005 同构；R-1 后运行时单 SQLite，必须在此建表）
+CREATE TABLE IF NOT EXISTS negative_sample (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    engineering_object_id INTEGER NOT NULL,
+    boq_item_id INTEGER NOT NULL REFERENCES boq_item(id) ON DELETE CASCADE,
+    block_name TEXT NOT NULL DEFAULT '',
+    layer_name TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    confidence_at_reject REAL NOT NULL DEFAULT 0,
+    method TEXT NOT NULL DEFAULT 'LLM',
+    rejected_by TEXT NOT NULL DEFAULT 'sysadmin',
+    created_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_neg_project ON negative_sample(project_id);
+CREATE INDEX IF NOT EXISTS idx_neg_eo_boq ON negative_sample(engineering_object_id, boq_item_id);
+CREATE INDEX IF NOT EXISTS idx_neg_block ON negative_sample(block_name);
+
+-- R-2（2026-11-23）：Job 终态持久化（进程重启后可查历史）
+CREATE TABLE IF NOT EXISTS job_record (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    result_json TEXT NOT NULL DEFAULT 'null',
+    error TEXT NOT NULL DEFAULT '',
+    progress_json TEXT NOT NULL DEFAULT '{}',
+    created_by TEXT NOT NULL DEFAULT 'sysadmin',
+    created_at TEXT NOT NULL DEFAULT '',
+    started_at TEXT,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_job_status ON job_record(status, created_at);
 """
 
 
 def _open_db() -> sqlite3.Connection:
-    """主打开路径：WAL 模式 + FK 开启。
+    """打开连接：busy_timeout + WAL + FK。
 
-    stale-shm 自愈：
-    触发：stale -shm/-wal 文件锁导致 PRAGMA journal_mode=WAL / 写入失败。
-    表现：sqlite 报 'attempt to write a readonly database' 或 'disk I/O error'。
-    处理：在 WAL 失败时关闭连接 → 尝试清 stale -shm/-wal → 重连一次；仍失败则向上抛。
+    P0-4（2026-11-23）：删除原「stale -shm/-wal 自愈」与「降级 DELETE 模式」。
+    - -wal 文件里可能有已提交、尚未 checkpoint 的事务，删除即丢数据，严重时损坏库；
+    - 设置 WAL 失败最常见的原因是另一连接持锁（R-1 后 webapi/aiosqlite 与业务层同时打开本库），
+      此时删文件或改成 DELETE 模式都会与对方的 WAL 设置冲突。
+    journal_mode=WAL 是库文件的持久属性（init_db 首次即生效），这里设置失败时保持现状、记日志，
+    绝不改模式、不删除任何文件；真正打不开库的错误照常向上抛。
     """
-    base = str(DB_PATH)
-    for attempt in (1, 2):
-        conn = sqlite3.connect(base, timeout=15)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout=5000")
-        # 性能优化：大缓存 + 内存映射 I/O（1.5GB 数据库需要更大缓存）
-        conn.execute("PRAGMA cache_size = -65536")  # 256MB 页缓存（默认仅 8MB）
-        conn.execute("PRAGMA mmap_size = 268435456")  # 256MB 内存映射
-        if attempt == 1:
-            try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA foreign_keys = ON")
-                return conn
-            except sqlite3.OperationalError:
-                conn.close()
-                # 第二次重试：尝试清理 stale -shm/-wal（仅 .db 旁的辅助文件，不影响数据）
-                for suf in ("-shm", "-wal"):
-                    p = base + suf
-                    try:
-                        if os.path.exists(p):
-                            os.remove(p)
-                    except OSError:
-                        pass
-                continue
-        else:
-            # 第二次重试：降级到 DELETE 模式（性能稍差但功能完整）
-            conn.execute("PRAGMA journal_mode=DELETE")
-            conn.execute("PRAGMA foreign_keys = ON")
-            return conn
-    # 不会到这里
-    raise sqlite3.OperationalError("get_conn: 无法打开 DB — 第二次重试也失败")
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
+    # 性能优化：大缓存 + 内存映射 I/O（cache_size 负数单位为 KiB：-65536 ≈ 64MB）
+    conn.execute("PRAGMA cache_size = -65536")
+    conn.execute("PRAGMA mmap_size = 268435456")  # 256MB 内存映射
+    try:
+        mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        if str(mode).lower() != "wal":
+            logger.warning("SQLite 未能启用 WAL（当前 journal_mode=%s）：%s", mode, DB_PATH)
+    except sqlite3.OperationalError:
+        logger.warning("PRAGMA journal_mode=WAL 失败，保持现有日志模式：%s", DB_PATH, exc_info=True)
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
 
 
 def db_usage() -> dict:
@@ -329,7 +353,7 @@ def vacuum_database() -> dict:
 
 
 def get_conn() -> sqlite3.Connection:
-    """稳健版连接：WAL 时降级 DELETE 模式；同线程复用连接（性能优化）。
+    """同线程复用连接（性能优化）；连接参数见 _open_db（P0-4：不再降级 DELETE 模式）。
 
     每线程首次调用时建立连接并存入 ``threading.local()``，后续直接复用，
     避免热路径（N+1 循环）反复 sqlite3.connect() 的开销。进入 `with` 时
@@ -410,6 +434,25 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_bc_proj_eo_status "
         "ON binding_candidate(project_id, engineering_object_id, status)"
     )
+    # P0-3（2026-11-23）：entity 补 bbox 拆分列（B4）。原 replace_entities 写这些列但从未建列，
+    # 新库上实体写入必定失败。幂等补列 → 旧行从 bbox JSON 回填 → 建 (sheet_id, min_x, min_y) 索引。
+    ecols = {r[1] for r in conn.execute("PRAGMA table_info(entity)").fetchall()}
+    added = False
+    for col in ("min_x", "min_y", "max_x", "max_y"):
+        if col not in ecols:
+            conn.execute(f"ALTER TABLE entity ADD COLUMN {col} REAL")
+            added = True
+    if added:
+        conn.execute(
+            """UPDATE entity SET
+                   min_x = json_extract(bbox, '$[0]'),
+                   min_y = json_extract(bbox, '$[1]'),
+                   max_x = json_extract(bbox, '$[2]'),
+                   max_y = json_extract(bbox, '$[3]')
+               WHERE min_x IS NULL
+                 AND CASE WHEN json_valid(bbox) THEN json_array_length(bbox) >= 4 ELSE 0 END"""
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_entity_sheet_bbox ON entity(sheet_id, min_x, min_y)")
 
 
 def _now() -> str:
@@ -882,68 +925,40 @@ def _bbox_split(bbox) -> tuple[float | None, float | None, float | None, float |
 def replace_entities(sheet_id: int, entities: list) -> None:
     """整张图纸重灌实体（先清后插）
 
-    B4 修复（v2.0 §2.4，2026-09-06）：
-    - bbox 拆 4 列：min_x/min_y/max_x/max_y
-    - WKT POLYGON：geometry 列（PostGIS GIST 索引，/api/cad/viewport 用）
-    - 兼容 SQLite（无 PostGIS）：geometry 存 WKT 字符串，由读侧决定如何使用
+    P0-3（2026-11-23）重写：
+    - 同时写 bbox（JSON 文本，读侧/视口 json_extract 依赖）与 min_x..max_y（B4 拆分列，_migrate 保证存在）
+    - 不再写 geometry：SQLite 运行时（R-1）无 PostGIS，WKT 文本无人读取，徒增体积
+    - 去掉 try/except 回退：原回退分支的 executemany 用法错误，且会把真实错误吞成另一个错误
     """
+    rows = []
+    for e in entities:
+        min_x, min_y, max_x, max_y = _bbox_split(e.bbox)
+        rows.append(
+            (
+                sheet_id,
+                e.handle,
+                e.dxf_type,
+                e.layer,
+                e.block_name,
+                json.dumps(list(e.bbox)) if e.bbox else "",
+                min_x,
+                min_y,
+                max_x,
+                max_y,
+                e.geom_json,
+                e.length,
+                e.area,
+                json.dumps(list(e.color)),
+            )
+        )
     with get_conn() as conn:
         conn.execute("DELETE FROM entity WHERE sheet_id=?", (sheet_id,))
-        rows = []
-        for e in entities:
-            min_x, min_y, max_x, max_y = _bbox_split(e.bbox)
-            wkt = _bbox_to_wkt(e.bbox)
-            # SQLite 模式：geometry 列存 WKT 字符串；PG 模式：可被 ST_GeomFromText 解析
-            rows.append(
-                (
-                    sheet_id,
-                    e.handle,
-                    e.dxf_type,
-                    e.layer,
-                    e.block_name,
-                    min_x,
-                    min_y,
-                    max_x,
-                    max_y,  # B4 新增 4 列
-                    wkt,  # B4 新增 geometry (WKT)
-                    e.geom_json,
-                    e.length,
-                    e.area,
-                    json.dumps(list(e.color)),
-                )
-            )
-        try:
-            conn.executemany(
-                "INSERT INTO entity(sheet_id, handle, dxf_type, layer, block_name, "
-                "min_x, min_y, max_x, max_y, geometry, "
-                "geom_json, length, area, color) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                rows,
-            )
-        except Exception:
-            # 兼容旧 SQLite schema（无 min_x..max_y/geometry 列）→ 回退原 10 列 INSERT
-            conn.executemany("DELETE FROM entity WHERE sheet_id=?", (sheet_id,))
-            legacy_rows = []
-            for e in entities:
-                legacy_rows.append(
-                    (
-                        sheet_id,
-                        e.handle,
-                        e.dxf_type,
-                        e.layer,
-                        e.block_name,
-                        json.dumps(e.bbox),
-                        e.geom_json,
-                        e.length,
-                        e.area,
-                        json.dumps(list(e.color)),
-                    )
-                )
-            conn.executemany(
-                "INSERT INTO entity(sheet_id, handle, dxf_type, layer, block_name, bbox, geom_json, length, area, color) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                legacy_rows,
-            )
+        conn.executemany(
+            "INSERT INTO entity(sheet_id, handle, dxf_type, layer, block_name, bbox, "
+            "min_x, min_y, max_x, max_y, geom_json, length, area, color) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
 
 
 def get_entities(sheet_id: int, layer: str = None, block: str = None, limit: int = 200000) -> list:
@@ -963,7 +978,7 @@ def get_entities(sheet_id: int, layer: str = None, block: str = None, limit: int
     parse_started = time.perf_counter()
     out = []
     for r in rows:
-        e = Entity(**{k: r[k] for k in r.keys() if k != "bbox" and k != "color"})
+        e = Entity(**{k: r[k] for k in r.keys() if k in _ENTITY_ROW_FIELDS})
         e.bbox = tuple(json.loads(r["bbox"])) if r["bbox"] else (0, 0, 0, 0)
         e.color = tuple(json.loads(r["color"])) if r["color"] else (255, 255, 255)
         out.append(e)
@@ -983,7 +998,7 @@ def get_entity(sheet_id: int, entity_id: int) -> Entity | None:
         r = conn.execute("SELECT * FROM entity WHERE sheet_id=? AND id=?", (sheet_id, entity_id)).fetchone()
     if not r:
         return None
-    e = Entity(**{k: r[k] for k in r.keys() if k != "bbox" and k != "color"})
+    e = Entity(**{k: r[k] for k in r.keys() if k in _ENTITY_ROW_FIELDS})
     e.bbox = tuple(json.loads(r["bbox"])) if r["bbox"] else (0, 0, 0, 0)
     e.color = tuple(json.loads(r["color"])) if r["color"] else (255, 255, 255)
     return e
@@ -1079,7 +1094,7 @@ def get_entities_by_ids(sheet_id: int, entity_ids: list[int]) -> list:
                 f"SELECT * FROM entity WHERE sheet_id=? AND id IN ({placeholders})", [sheet_id] + chunk
             ).fetchall()
         for r in rows:
-            e = Entity(**{k: r[k] for k in r.keys() if k not in ("bbox", "color")})
+            e = Entity(**{k: r[k] for k in r.keys() if k in _ENTITY_ROW_FIELDS})
             e.bbox = tuple(json.loads(r["bbox"])) if r["bbox"] else (0, 0, 0, 0)
             e.color = tuple(json.loads(r["color"])) if r["color"] else (255, 255, 255)
             out.append(e)
@@ -1902,6 +1917,51 @@ def update_candidate_status(cid: int, status: str) -> None:
     """status ∈ PENDING / ACCEPTED / REJECTED / SUPERSEDED"""
     with get_conn() as conn:
         conn.execute("UPDATE binding_candidate SET status=? WHERE id=?", (status, cid))
+
+
+def insert_negative_sample(
+    project_id: int,
+    engineering_object_id: int,
+    boq_item_id: int,
+    reason: str = "",
+    confidence_at_reject: float = 0.0,
+    method: str = "LLM",
+    rejected_by: str = "sysadmin",
+    block_name: str = "",
+    layer_name: str = "",
+) -> int:
+    """R-3（2026-11-23）：写一条负样本（v1.0 §17），返回新行 id。失败直接抛异常，由调用方决定如何处理。"""
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO negative_sample(project_id, engineering_object_id, boq_item_id, block_name, layer_name,"
+            " reason, confidence_at_reject, method, rejected_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                project_id,
+                engineering_object_id,
+                boq_item_id,
+                block_name or "",
+                layer_name or "",
+                reason or "",
+                float(confidence_at_reject or 0.0),
+                method or "LLM",
+                rejected_by or "sysadmin",
+                _now(),
+            ),
+        )
+        return cur.lastrowid
+
+
+def list_negative_samples(project_id: int, method: str | None = None, limit: int = 200) -> list[dict]:
+    """R-3：查询负样本（新到旧）。"""
+    sql = "SELECT * FROM negative_sample WHERE project_id=?"
+    args: list = [project_id]
+    if method:
+        sql += " AND method=?"
+        args.append(method)
+    sql += " ORDER BY id DESC LIMIT ?"
+    args.append(int(limit))
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
 
 
 def supersede_candidates(engineering_object_id: int, exclude_cid: int = None) -> None:

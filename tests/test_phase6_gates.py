@@ -19,7 +19,6 @@ class TestVersionConflict:
         assert r["versioned_groups"] == 1
         stale_ids = {s.sheet_id for s in r["stale_sheets"]}
         assert stale_ids == {1, 2}  # R1/R2 stale, R3 latest
-        latest = [s for s in r["stale_sheets"][:0]]  # placeholder
         for s in r["stale_sheets"]:
             assert s.is_stale and s.latest_revision == "R3"
 
@@ -42,7 +41,7 @@ class TestVersionConflict:
             {"sheet_id": 2, "filename": "MT-02.dxf", "revision": "R2"},
         ]
         r = build_version_report(rows)
-        latest = [s for s in r["stale_sheets"]]
+        latest = list(r["stale_sheets"])
         assert latest and latest[0].sheet_id == 2  # R2 stale, R10 latest
         assert latest[0].latest_revision == "R10"
 

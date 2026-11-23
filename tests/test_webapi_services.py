@@ -93,7 +93,7 @@ class TestCadService:
             ("far_right", [200, 200, 300, 300], False),  # 视口右侧外
             ("far_top", [50, 200, 100, 300], False),     # 上方外
         ]
-        for h, bb, _ in rows:
+        for _handle, bb, _ in rows:
             conn.execute("INSERT INTO entity VALUES (1, ?)", (json.dumps(bb),))
 
         sql = f"SELECT rowid FROM entity WHERE {_bbox_overlaps_cond(0, 0, 100, 100)}"
@@ -171,7 +171,7 @@ class _Row:
     """dict-like 行（sqlalchemy Row._mapping 等价）"""
 
     def __init__(self, vals):
-        self._mapping = {k: v for k, v in vals.items()}
+        self._mapping = dict(vals.items())
 
 
 # ============================================================

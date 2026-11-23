@@ -9,11 +9,15 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 
 from .. import db
 from .. import mapping as map_svc
 from . import candidate as cand
 from .spec_match import SpecMatchStatus, match_spec
+
+
+logger = logging.getLogger(__name__)
 
 
 class ReviewError(Exception):
@@ -180,8 +184,12 @@ def confirm_binding(project_id: int, candidate_id: int, project_scale: float = 1
     }
 
 
-def reject_binding(candidate_id: int, reason: str = "人工拒绝") -> None:
-    """人工拒绝候选 → REJECTED（matcher 后续不再推荐同 EO+BOQ 组合）"""
+def reject_binding(candidate_id: int, reason: str = "人工拒绝", by_user: str = "sysadmin") -> dict:
+    """人工拒绝候选 → REJECTED（matcher 后续不再推荐同 EO+BOQ 组合）
+
+    R-3（2026-11-23）：拒绝时同步写 negative_sample（v1.0 §17），与状态更新在同一 SQLite 连接/线程。
+    负样本写入失败不回滚拒绝动作，但记录日志并在返回值中标 negative_sample_logged=False。
+    """
     c = db.get_candidate(candidate_id)
     if not c:
         raise ReviewError(f"候选不存在: {candidate_id}")
@@ -191,6 +199,30 @@ def reject_binding(candidate_id: int, reason: str = "人工拒绝") -> None:
     # 拒绝原因记到候选 reason（追加），供 reviewer 界面展示
     with db.get_conn() as conn:
         conn.execute("UPDATE binding_candidate SET reason=reason || ' | ' || ? WHERE id=?", (reason, candidate_id))
+
+    negative_sample_id: int | None = None
+    try:
+        eo = db.get_engineering_object(c.engineering_object_id)
+        negative_sample_id = db.insert_negative_sample(
+            project_id=c.project_id,
+            engineering_object_id=c.engineering_object_id,
+            boq_item_id=c.boq_item_id,
+            reason=reason,
+            confidence_at_reject=c.confidence or 0.0,
+            method=c.method or "LLM",
+            rejected_by=by_user,
+            block_name=(eo.block_name if eo else "") or "",
+            layer_name=(eo.layer_name if eo else "") or "",
+        )
+    except Exception:
+        logger.exception("negative_sample 写入失败（candidate_id=%s）", candidate_id)
+
+    return {
+        "candidate_id": candidate_id,
+        "status": cand.STATUS_REJECTED,
+        "negative_sample_logged": negative_sample_id is not None,
+        "negative_sample_id": negative_sample_id,
+    }
 
 
 def auto_confirm_rule_candidates(project_id: int) -> dict:

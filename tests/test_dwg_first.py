@@ -47,11 +47,11 @@ def test_reparse_prefers_direct_dwg_read(monkeypatch, temp_db, tmp_path):
     s2_conv = _make_file(tmp_path / "conv_converted.dxf")
     s3_src = _make_file(tmp_path / "reuse.dwg")
     s3_old = _make_file(tmp_path / "reuse_old.dxf")
-    s4_src = _make_file(tmp_path / "hopeless.dwg")
+    _make_file(tmp_path / "hopeless.dwg")  # s4：未登记为 sheet（保留文件，验证不会被误扫入）
 
-    s1 = temp_db.add_sheet(pid, "ok.dwg", s1_src)
-    s2 = temp_db.add_sheet(pid, "conv.dwg", s2_src, dxf_path=str(tmp_path / "missing.dxf"))
-    s3 = temp_db.add_sheet(pid, "reuse.dwg", s3_src, dxf_path=s3_old)
+    temp_db.add_sheet(pid, "ok.dwg", s1_src)
+    temp_db.add_sheet(pid, "conv.dwg", s2_src, dxf_path=str(tmp_path / "missing.dxf"))
+    temp_db.add_sheet(pid, "reuse.dwg", s3_src, dxf_path=s3_old)
 
     # 秒级探测替身：只有 s1 的源可读
     monkeypatch.setattr(cad_reader, "probe_dwg_support",

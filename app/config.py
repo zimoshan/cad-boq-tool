@@ -7,7 +7,8 @@ APP_NAME = "图纸算量工具"
 VERSION = "0.1.0"
 
 # 数据目录（SQLite 数据库与项目文件）
-DATA_DIR = Path.home() / ".cad-boq-tool"
+# R-1（2026-11-23）：运行时单一 SQLite 数据源；容器/Linux 部署用 CAD_BOQ_DATA_DIR 指向持久卷
+DATA_DIR = Path(os.environ.get("CAD_BOQ_DATA_DIR") or (Path.home() / ".cad-boq-tool"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "projects.db"
 

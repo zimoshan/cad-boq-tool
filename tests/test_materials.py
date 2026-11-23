@@ -98,14 +98,17 @@ class MaterialsSummaryTest(unittest.TestCase):
         p1 = mock.patch.object(db, "get_sheets", side_effect=lambda pid: [
             mock.Mock(id=1, scale=1.0), mock.Mock(id=2, scale=2.0),
             mock.Mock(id=3, scale=1.0)] if pid == 77 else [])
-        p1.start(); self.addCleanup(p1.stop)
+        p1.start()
+        self.addCleanup(p1.stop)
 
         p2 = mock.patch.object(db, "get_conn", return_value=_cm(conn))
-        p2.start(); self.addCleanup(p2.stop)
+        p2.start()
+        self.addCleanup(p2.stop)
 
         p3 = mock.patch.object(db, "get_project_config", return_value={
             "layer_rules": {"linear": ["L-KABLO"]}})
-        p3.start(); self.addCleanup(p3.stop)
+        p3.start()
+        self.addCleanup(p3.stop)
 
     def test_device_count_by_block(self):
         res = db.summarize_materials(77)
@@ -161,9 +164,11 @@ class WriteBackTest(unittest.TestCase):
 
     def test_reset_measured_qty(self):
         conn = mock.MagicMock()
-        cur = mock.MagicMock(); cur.rowcount = 4
+        cur = mock.MagicMock()
+        cur.rowcount = 4
         conn.execute.return_value = cur
-        cm = mock.MagicMock(); cm.__enter__.return_value = conn
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = conn
         with mock.patch("app.boq.writeback.db.get_conn", return_value=cm):
             from app.boq import reset_measured_qty
             n = reset_measured_qty(7)
@@ -192,8 +197,8 @@ class ExportMaterialsTest(unittest.TestCase):
         import app.report as report
         with mock.patch("app.report.db.summarize_materials",
                        return_value=_materials_data()):
-            tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-            tmp.close()
+            with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+                pass  # 只要一个关闭后的临时文件路径（Windows 下不能二次打开未关闭的文件）
             try:
                 n = report.export_materials(
                     1, tmp.name,
@@ -240,8 +245,8 @@ class ExportReportTest(unittest.TestCase):
              mock.patch("app.report.measure.compute_item",
                        side_effect=self._compute), \
              mock.patch("app.report.db.get_mappings", return_value=[]):
-            tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-            tmp.close()
+            with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+                pass  # 只要一个关闭后的临时文件路径（Windows 下不能二次打开未关闭的文件）
             try:
                 report.export_report(1, 1, tmp.name, use_measured=use_measured)
                 wb = load_workbook(tmp.name)

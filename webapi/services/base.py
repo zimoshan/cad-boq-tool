@@ -2,7 +2,24 @@
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+import anyio.to_thread
 from fastapi import HTTPException, status
+
+T = TypeVar("T")
+
+
+async def run_sync(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """R-2（2026-11-23）：在工作线程中执行同步业务函数，避免阻塞事件循环。
+
+    app/ 业务层是同步代码（sqlite3 线程本地连接 + CPU 计算 + LLM 网络调用）。
+    webapi 的 async service 调用它们时一律经过这里，保证 SSE / 视口查询 / 健康检查不被卡住。
+    业务层 `threading.local` 连接天然按线程隔离，线程安全由此保证。
+    """
+    return await anyio.to_thread.run_sync(functools.partial(func, *args, **kwargs))
 
 
 class ServiceError(HTTPException):

@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.engineering.extractor import extract_and_store_engineering_objects
-from webapi.services.base import ServiceError
+from webapi.services.base import ServiceError, run_sync
 
 
 async def run_extraction(
@@ -21,7 +21,8 @@ async def run_extraction(
     包装 app.engineering.extractor.extract_and_store_engineering_objects
     """
     try:
-        result = extract_and_store_engineering_objects(
+        result = await run_sync(  # R-2：工作线程
+            extract_and_store_engineering_objects,
             project_id=project_id,
             sheet_id=sheet_id,
             layer_rules=layer_rules or {},

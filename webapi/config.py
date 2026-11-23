@@ -9,6 +9,14 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _default_sqlite_url(async_driver: bool = True) -> str:
+    """R-1：默认数据源 = 业务层同一 SQLite 文件（app.config.DB_PATH，受 CAD_BOQ_DATA_DIR 控制）。"""
+    from app.config import DB_PATH
+
+    driver = "sqlite+aiosqlite" if async_driver else "sqlite"
+    return f"{driver}:///{Path(DB_PATH).as_posix()}"
+
+
 class Settings(BaseSettings):
     """Pydantic Settings 读取环境变量 + env.example"""
 
@@ -27,13 +35,15 @@ class Settings(BaseSettings):
     log_dir: str = "/var/log/cad-boq"
     log_level: str = "INFO"
 
-    # ---------- 数据库（PG + PostGIS） ----------
+    # ---------- 数据库 ----------
+    # R-1（2026-11-23）：运行时默认与业务层（app/db.py）共用同一个 SQLite 文件（WAL），
+    # 单进程局域网部署无需 PG。需要 PG 时显式设置 DATABASE_URL（compose profile with-pg）。
     database_url: str = Field(
-        default="postgresql+asyncpg://cadboq:cadboq_dev@localhost:5432/cadboq",
+        default_factory=lambda: _default_sqlite_url(async_driver=True),  # 旧 PG 默认（仅参考，需 PG 时用 DATABASE_URL 覆盖）："postgresql+asyncpg://cadboq:cadboq_dev@localhost:5432/cadboq",
         description="async 驱动，运行时用",
     )
     database_url_sync: str = Field(
-        default="postgresql+psycopg://cadboq:cadboq_dev@localhost:5432/cadboq",
+        default_factory=lambda: _default_sqlite_url(async_driver=False),  # 旧 PG 默认（仅参考）："postgresql+psycopg://cadboq:cadboq_dev@localhost:5432/cadboq",
         description="sync 驱动，alembic/sqlite_to_pg.py 用",
     )
     sqlite_backup_path: str = ""

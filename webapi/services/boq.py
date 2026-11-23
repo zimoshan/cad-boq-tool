@@ -10,12 +10,16 @@ B2 扩展：boq_item 模型加 section/item_key/brand/bill_qty/installed_qty/qty
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.boq.boq_parser import parse_boq
-from webapi.services.base import NotFoundError, ServiceError
+from webapi.services.base import NotFoundError, ServiceError, run_sync
+
+# R-2：writeback_quantities 通过替换模块函数注入 file_sha256，并发时需串行
+_WRITEBACK_LOCK = threading.Lock()
 
 
 async def parse_boq_excel(
@@ -29,7 +33,7 @@ async def parse_boq_excel(
     完整实现待 P0-6 落实，Phase 0 阶段先用 app/boq/boq_parser.py 的 BOQ_HEADER_CANDIDATES
     """
     try:
-        items, meta = parse_boq(file_path)
+        items, meta = await run_sync(parse_boq, file_path)  # R-2
         return {
             "project_id": project_id,
             "file_path": file_path,
@@ -57,23 +61,27 @@ async def writeback_quantities(
     from app.boq.writeback import write_back_quantities as _write_back
 
     try:
-        file_sha = compute_file_sha256(source_file_path) if source_file_path else ""
-        # Phase 4 增强：通过 monkey-patch _log_writeback_audit 注入 file_sha256
-        import app.boq.writeback as wb_mod
+        # R-2：整段（哈希 + 回写）放进同一个工作线程执行。
+        # 注意：monkey-patch 模块全局函数在并发回写时不安全，这里用锁串行化（回写是低频人工动作）。
+        def _do_writeback() -> dict[str, Any]:
+            file_sha = compute_file_sha256(source_file_path) if source_file_path else ""
+            import app.boq.writeback as wb_mod
 
-        original_log = wb_mod._log_writeback_audit
+            with _WRITEBACK_LOCK:
+                original_log = wb_mod._log_writeback_audit
 
-        def _patched_log(project_id, boq_item_id, original_qty, measured_qty, takability, file_sha256=""):
-            return original_log(
-                project_id, boq_item_id, original_qty, measured_qty, takability, file_sha256 or file_sha
-            )
+                def _patched_log(project_id, boq_item_id, original_qty, measured_qty, takability, file_sha256=""):
+                    return original_log(
+                        project_id, boq_item_id, original_qty, measured_qty, takability, file_sha256 or file_sha
+                    )
 
-        wb_mod._log_writeback_audit = _patched_log
-        try:
-            result = _write_back(project_id=project_id, project_scale=project_scale)
-        finally:
-            wb_mod._log_writeback_audit = original_log
-        return result
+                wb_mod._log_writeback_audit = _patched_log
+                try:
+                    return _write_back(project_id=project_id, project_scale=project_scale)
+                finally:
+                    wb_mod._log_writeback_audit = original_log
+
+        return await run_sync(_do_writeback)
     except Exception as e:
         raise ServiceError(f"Writeback failed: {e}", code="boq_writeback_error") from e
 
@@ -91,7 +99,7 @@ async def writeback_to_original_excel(
     from app.boq.writeback import writeback_to_excel
 
     try:
-        return writeback_to_excel(source_file_path, project_id, project_scale)
+        return await run_sync(writeback_to_excel, source_file_path, project_id, project_scale)  # R-2
     except FileNotFoundError:
         raise NotFoundError("BOQ excel file", source_file_path) from None
     except PermissionError:
@@ -133,7 +141,8 @@ async def export_boq_to_excel(
     try:
         # export_report 实际签名：export_report(project_id, sheet_id, out_path, sheet_scale, project_scale, use_measured)
         # Phase 0: sheet_id 传 0（导出全项目），use_measured 反映 overwrite_original
-        rows_written = export_report(
+        rows_written = await run_sync(  # R-2
+            export_report,
             project_id=project_id,
             sheet_id=0,
             out_path=output_path,
