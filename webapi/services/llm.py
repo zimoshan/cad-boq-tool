@@ -92,7 +92,9 @@ async def chat_completion(
             max_tokens=settings.llm_max_tokens,
         )
         backend = create_backend(config)
-        output = await run_sync(backend.chat, system=system, user=user, images=images or [])  # R-2：LLM 网络调用不占事件循环
+        output = await run_sync(
+            backend.chat, system=system, user=user, images=images or []
+        )  # R-2：LLM 网络调用不占事件循环
         return {
             "task_type": task_type,
             "model": config.ollama_model,

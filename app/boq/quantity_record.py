@@ -13,7 +13,7 @@ QuantityRecord 捕获每条工程量的完整溯源链：
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -50,6 +50,7 @@ class QuantityRecord:
     @classmethod
     def from_binding_candidate(cls, candidate: Any, eo: Any = None) -> QuantityRecord:
         """从 binding_candidate 构建（兼容对象和 dict）"""
+
         # 兼容对象/dict
         def _get(obj, key, default=""):
             if isinstance(obj, dict):
@@ -64,25 +65,41 @@ class QuantityRecord:
         # 构建溯源步骤
         provenance: list[ProvenanceStep] = []
         if method == "rule":
-            provenance.append(ProvenanceStep(
-                step="规则命中", method="rule",
-                confidence=confidence, detail=reason,
-            ))
+            provenance.append(
+                ProvenanceStep(
+                    step="规则命中",
+                    method="rule",
+                    confidence=confidence,
+                    detail=reason,
+                )
+            )
         elif method == "embedding":
-            provenance.append(ProvenanceStep(
-                step="Embedding 语义", method="embedding",
-                confidence=confidence, detail=reason,
-            ))
+            provenance.append(
+                ProvenanceStep(
+                    step="Embedding 语义",
+                    method="embedding",
+                    confidence=confidence,
+                    detail=reason,
+                )
+            )
         elif method == "llm":
-            provenance.append(ProvenanceStep(
-                step="LLM 精排", method="llm",
-                confidence=confidence, detail=reason,
-            ))
+            provenance.append(
+                ProvenanceStep(
+                    step="LLM 精排",
+                    method="llm",
+                    confidence=confidence,
+                    detail=reason,
+                )
+            )
         else:
-            provenance.append(ProvenanceStep(
-                step="其他", method=method,
-                confidence=confidence, detail=reason,
-            ))
+            provenance.append(
+                ProvenanceStep(
+                    step="其他",
+                    method=method,
+                    confidence=confidence,
+                    detail=reason,
+                )
+            )
 
         return cls(
             object_id=eo_id,

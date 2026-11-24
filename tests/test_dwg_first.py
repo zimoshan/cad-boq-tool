@@ -36,8 +36,8 @@ def _make_file(p) -> str:
 def test_reparse_prefers_direct_dwg_read(monkeypatch, temp_db, tmp_path):
     """探测通过的 DWG 直读；失败的才走转换/复用。"""
     from app import batch_reparse
-    from app.cad import reader as cad_reader
     from app.cad import dwg as dwg_svc
+    from app.cad import reader as cad_reader
 
     pid = temp_db.create_project("t")
 
@@ -73,7 +73,7 @@ def test_reparse_prefers_direct_dwg_read(monkeypatch, temp_db, tmp_path):
                             "entities": [Entity(handle=f"h{i}", dxf_type="LINE",
                                                 layer="0", length=1.0)
                                          for i in range(10)],
-                            "layers": {k: 0 for k in range(5)},
+                            "layers": dict.fromkeys(range(5), 0),
                             "blocks": {}})())
 
     stats = batch_reparse.BatchReparseJob(pid, cancel_event=threading.Event()).run()
@@ -95,8 +95,8 @@ def test_reparse_prefers_direct_dwg_read(monkeypatch, temp_db, tmp_path):
 def test_reparse_reports_conversion_failure(monkeypatch, temp_db, tmp_path):
     """探测失败且 ODA 不可用 → 单张报错，不影响其他图。"""
     from app import batch_reparse
-    from app.cad import reader as cad_reader
     from app.cad import dwg as dwg_svc
+    from app.cad import reader as cad_reader
 
     pid = temp_db.create_project("t")
     bad_src = _make_file(tmp_path / "bad.dwg")

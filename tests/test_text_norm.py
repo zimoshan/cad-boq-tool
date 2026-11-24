@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.binding.text_norm import (to_halfwidth, compact, normalize,
-                                   boq_searchable, contains_spec)
+from app.binding.text_norm import boq_searchable, compact, contains_spec, normalize, to_halfwidth
 
 
 class _Item:

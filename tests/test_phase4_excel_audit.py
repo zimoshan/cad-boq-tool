@@ -2,10 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import sqlite3
-import tempfile
-from pathlib import Path
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -19,8 +16,8 @@ def fresh_db(tmp_path, monkeypatch):
     app.db 的所有 CRUD 函数都接受 conn 参数或通过 get_conn()，
     我们在测试中直接 monkeypatch get_conn 返回临时 DB 的连接。
     """
-    from app import db as app_db
     from app import config as cfg_mod
+    from app import db as app_db
 
     test_db_path = tmp_path / "test.db"
     # 创建临时 DB

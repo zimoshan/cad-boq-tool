@@ -16,7 +16,6 @@ from .. import mapping as map_svc
 from . import candidate as cand
 from .spec_match import SpecMatchStatus, match_spec
 
-
 logger = logging.getLogger(__name__)
 
 

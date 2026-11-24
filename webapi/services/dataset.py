@@ -202,24 +202,33 @@ def get_active_entries_json() -> list[dict[str, Any]]:
 # ---------- v1.0 §8 manifest JSON 读取/校验 ----------
 
 
+def _manifest_candidates(dataset_id: str | None) -> list[Path]:
+    """manifest.json 候选路径（读、写共用同一份顺序，2026-11-24）
+
+    之前读、写各有一份列表：读能命中 `registry.parent/manifest.json`，写却没有这个候选，
+    最终落到 `cwd/datasets/<id>/manifest.json`，在仓库根目录跑测试时会改写被跟踪的数据集文件。
+    """
+    settings = get_settings()
+    registry = Path(settings.test_data_registry_path)
+    candidates: list[Path | None] = []
+    if dataset_id:
+        candidates.append(registry.parent / dataset_id / "manifest.json")
+        candidates.append(registry.parent / "manifest.json" if dataset_id == "lbh" else None)
+    candidates.append(registry / "manifest.json" if registry.suffix == ".json" else None)
+    # 兼容旧约定：registry 在 data/projects 下，向上两级到 repo root
+    candidates.append(registry.parent.parent / "datasets" / (dataset_id or "lbh") / "manifest.json")
+    # 最后 fallback：相对工作目录
+    candidates.append(Path.cwd() / "datasets" / (dataset_id or "lbh") / "manifest.json")
+    return [c for c in candidates if c is not None]
+
+
 def load_manifest(dataset_id: str | None = None) -> dict[str, Any] | None:
     """v1.0 §8：读 manifest.json
 
     路径约定：settings.test_data_registry_path 指向 manifest.json 所在目录
     或 manifest.json 自身（parent 推断）。
     """
-    settings = get_settings()
-    registry = Path(settings.test_data_registry_path)
-    # 候选路径：registry 自身 / registry 父目录 / 向上两级到 project root / datasets
-    candidates = []
-    if dataset_id:
-        candidates.append(registry.parent / dataset_id / "manifest.json")
-        candidates.append(registry.parent / "manifest.json" if not dataset_id or dataset_id == "lbh" else None)
-    candidates.append(registry / "manifest.json" if registry.suffix == ".json" else None)
-    # 兼容旧约定：registry 在 data/projects 下，向上两级到 repo root
-    candidates.append(registry.parent.parent / "datasets" / (dataset_id or "lbh") / "manifest.json")
-    # 最后 fallback：相对工作目录
-    candidates.append(Path.cwd() / "datasets" / (dataset_id or "lbh") / "manifest.json")
+    candidates = _manifest_candidates(dataset_id)
 
     for c in candidates:
         if c and c.exists() and c.is_file():
@@ -253,17 +262,10 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
 
 
 def _resolve_manifest_path(dataset_id: str, must_exist: bool = True) -> Path | None:
-    """推断 manifest.json 写入/读取路径"""
-    settings = get_settings()
-    registry = Path(settings.test_data_registry_path)
-    candidates = [
-        registry.parent / dataset_id / "manifest.json",
-        registry / "manifest.json" if registry.suffix == ".json" else None,
-        registry.parent.parent / "datasets" / dataset_id / "manifest.json",
-        Path.cwd() / "datasets" / dataset_id / "manifest.json",
-    ]
+    """推断 manifest.json 写入/读取路径（与 load_manifest 同一候选顺序）"""
+    candidates = _manifest_candidates(dataset_id)
     for c in candidates:
-        if c and c.exists() and c.is_file():
+        if c.exists() and c.is_file():
             return c
     # 不存在时返回第 1 个候选（写入时新建）
     if not must_exist:

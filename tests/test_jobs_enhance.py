@@ -67,9 +67,10 @@ class TestJobsCleanup:
 
 class TestJobsEndpoints:
     def test_stats_endpoint(self):
-        from webapi.main import app
         from fastapi.testclient import TestClient
+
         from webapi.jobs import manager as mgr_mod
+        from webapi.main import app
 
         original = mgr_mod.job_manager.stats
         mgr_mod.job_manager.stats = lambda: {"PENDING": 1, "RUNNING": 0, "COMPLETED": 0, "FAILED": 0, "CANCELLED": 0}
@@ -82,9 +83,10 @@ class TestJobsEndpoints:
             mgr_mod.job_manager.stats = original
 
     def test_cleanup_endpoint(self):
-        from webapi.main import app
         from fastapi.testclient import TestClient
+
         from webapi.jobs import manager as mgr_mod
+        from webapi.main import app
 
         original = mgr_mod.job_manager.cleanup
         mgr_mod.job_manager.cleanup = lambda keep_completed=50: 5

@@ -78,11 +78,11 @@ def _rejected_pairs(project_id: int, eo) -> set:
 
 # 拒绝原因码 → 人类可读描述
 _REFUSAL_REASONS: dict[str, str] = {
-    "BOQ_EMPTY":   "项目无 BOQ 清单项",
-    "EO_NO_TEXT":  "工程对象无可识别文本（块名/图层名/属性均为空）",
-    "NO_KEYWORD":  "BOQ 与工程对象关键词无交集",
+    "BOQ_EMPTY": "项目无 BOQ 清单项",
+    "EO_NO_TEXT": "工程对象无可识别文本（块名/图层名/属性均为空）",
+    "NO_KEYWORD": "BOQ 与工程对象关键词无交集",
     "ALL_REJECTED": "所有候选均已被人工拒绝",
-    "UNKNOWN":     "匹配流程异常（规则/语义/LLM 均无候选）",
+    "UNKNOWN": "匹配流程异常（规则/语义/LLM 均无候选）",
 }
 
 
@@ -143,15 +143,17 @@ def _log_refusal(stats: dict, eo, diagnosis: dict) -> None:
     """将拒绝记录追加到 stats['refusals'] 列表（供 API 返回）。"""
     if "refusals" not in stats:
         stats["refusals"] = []
-    stats["refusals"].append({
-        "eo_id": getattr(eo, "id", None),
-        "eo_tag": getattr(eo, "tag", "") or "",
-        "block_name": getattr(eo, "block_name", "") or "",
-        "layer_name": getattr(eo, "layer_name", "") or "",
-        "code": diagnosis["code"],
-        "reason": diagnosis["reason"],
-        "detail": diagnosis["detail"],
-    })
+    stats["refusals"].append(
+        {
+            "eo_id": getattr(eo, "id", None),
+            "eo_tag": getattr(eo, "tag", "") or "",
+            "block_name": getattr(eo, "block_name", "") or "",
+            "layer_name": getattr(eo, "layer_name", "") or "",
+            "code": diagnosis["code"],
+            "reason": diagnosis["reason"],
+            "detail": diagnosis["detail"],
+        }
+    )
 
 
 def _write_final(project_id: int, eo, final: list, rejected: set, stats: dict, created: list) -> int:

@@ -12,7 +12,9 @@ from fastapi import HTTPException, status
 T = TypeVar("T")
 
 
-async def run_sync(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+# noqa UP047：PEP 695 写法 `run_sync[T]` 在 Python 3.11 上是语法错误，而 CI 矩阵目前仍含 3.11。
+# 批次 3 把 requires-python 收紧到 >=3.12 时一并改写并去掉这个 noqa。
+async def run_sync(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:  # noqa: UP047
     """R-2（2026-11-23）：在工作线程中执行同步业务函数，避免阻塞事件循环。
 
     app/ 业务层是同步代码（sqlite3 线程本地连接 + CPU 计算 + LLM 网络调用）。

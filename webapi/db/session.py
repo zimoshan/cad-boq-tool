@@ -39,6 +39,7 @@ if _settings.database_url.startswith("sqlite"):
         finally:
             cur.close()
 
+
 async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False
 )

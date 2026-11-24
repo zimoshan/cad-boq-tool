@@ -7,7 +7,6 @@ CI 跑 PG（postgis service），本机跑 SQLite 测 alembic 迁移链路。
 """
 import os
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 

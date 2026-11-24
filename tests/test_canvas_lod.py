@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import sys
 
-import pytest
 from PySide6.QtWidgets import QApplication, QGraphicsItemGroup, QGraphicsPathItem
 
 from app.ui import canvas as C

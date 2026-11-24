@@ -72,9 +72,10 @@ class TestRequestIdMiddleware:
     """RequestIdMiddleware + X-Request-ID 头"""
 
     def test_middleware_generates_request_id(self):
-        from webapi.middleware import RequestIdMiddleware
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
+
+        from webapi.middleware import RequestIdMiddleware
 
         app = FastAPI()
         app.add_middleware(RequestIdMiddleware)
@@ -91,9 +92,10 @@ class TestRequestIdMiddleware:
         uuid.UUID(response.headers["X-Request-ID"])
 
     def test_middleware_preserves_existing_request_id(self):
-        from webapi.middleware import RequestIdMiddleware
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
+
+        from webapi.middleware import RequestIdMiddleware
 
         app = FastAPI()
         app.add_middleware(RequestIdMiddleware)

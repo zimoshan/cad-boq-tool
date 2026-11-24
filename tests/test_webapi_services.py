@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-
 # ============================================================
 # webapi/services/cad
 # ============================================================
@@ -33,8 +32,8 @@ class TestCadService:
         f = tmp_path / "x.dxf"
         f.write_text("dummy")
         mock_read.side_effect = Exception("CAD error")
-        from webapi.services.cad import parse_cad_file
         from webapi.services.base import ServiceError
+        from webapi.services.cad import parse_cad_file
         with pytest.raises(ServiceError) as exc:
             await parse_cad_file(db=None, project_id=1, file_path=str(f))
         assert exc.value.status_code == 400
@@ -241,8 +240,8 @@ class TestBindingService:
     @pytest.mark.asyncio
     @patch("webapi.services.binding.generate_candidates", side_effect=Exception("error"))
     async def test_generate_exception(self, mock_gen):
-        from webapi.services.binding import generate_candidates_for_project
         from webapi.services.base import ServiceError
+        from webapi.services.binding import generate_candidates_for_project
         with pytest.raises(ServiceError):
             await generate_candidates_for_project(db=None, project_id=1)
 
@@ -280,8 +279,8 @@ class TestBoqService:
 
     @pytest.mark.asyncio
     async def test_export_boq_invalid_path(self):
-        from webapi.services.boq import export_boq_to_excel
         from webapi.services.base import ServiceError
+        from webapi.services.boq import export_boq_to_excel
         with pytest.raises(ServiceError) as exc:
             await export_boq_to_excel(db=None, project_id=1, output_path="D:/out.txt")
         msg = exc.value.detail["message"] if isinstance(exc.value.detail, dict) else str(exc.value.detail)
@@ -290,8 +289,8 @@ class TestBoqService:
 
     @pytest.mark.asyncio
     async def test_export_boq_empty_path(self):
-        from webapi.services.boq import export_boq_to_excel
         from webapi.services.base import ServiceError
+        from webapi.services.boq import export_boq_to_excel
         with pytest.raises(ServiceError):
             await export_boq_to_excel(db=None, project_id=1, output_path="")
 
@@ -329,15 +328,15 @@ class TestDatasetService:
         monkeypatch.setenv("TEST_DATA_BACKEND", "json")
         f = tmp_path / "test.dwg"
         f.write_text("dummy")
-        from webapi.services.dataset import mark_entry_json
         from webapi.services.base import ServiceError
+        from webapi.services.dataset import mark_entry_json
         with pytest.raises(ServiceError):
             mark_entry_json(name="t", project_id=1, file_path=str(f), data_type="invalid")
 
     def test_json_backend_mark_nonexistent_file(self, monkeypatch):
         monkeypatch.setenv("TEST_DATA_BACKEND", "json")
-        from webapi.services.dataset import mark_entry_json
         from webapi.services.base import ServiceError
+        from webapi.services.dataset import mark_entry_json
         with pytest.raises(ServiceError) as exc:
             mark_entry_json(name="t", project_id=1, file_path="D:/nonexistent.dwg", data_type="drawing")
         # ServiceError 默认 400（mark_entry_json 显式 status_code=400）
@@ -367,8 +366,8 @@ class TestExtractionService:
     @pytest.mark.asyncio
     @patch("webapi.services.extraction.extract_and_store_engineering_objects", side_effect=Exception)
     async def test_run_extraction_error(self, mock_run):
-        from webapi.services.extraction import run_extraction
         from webapi.services.base import ServiceError
+        from webapi.services.extraction import run_extraction
         with pytest.raises(ServiceError):
             await run_extraction(db=None, project_id=1, sheet_id=1)
 
@@ -410,8 +409,8 @@ class TestTakeoffService:
     @pytest.mark.asyncio
     @patch("webapi.services.takeoff.takeoff_pipeline", side_effect=Exception)
     async def test_run_single_sheet_error(self, mock_run):
-        from webapi.services.takeoff import run_single_sheet_takeoff
         from webapi.services.base import ServiceError
+        from webapi.services.takeoff import run_single_sheet_takeoff
         with pytest.raises(ServiceError):
             await run_single_sheet_takeoff(db=None, project_id=1, sheet_id=1)
 
@@ -425,8 +424,8 @@ class TestTakeoffService:
 
     @pytest.mark.asyncio
     async def test_run_folder_empty_path(self):
-        from webapi.services.takeoff import run_folder_takeoff
         from webapi.services.base import ServiceError
+        from webapi.services.takeoff import run_folder_takeoff
         with pytest.raises(ServiceError):
             await run_folder_takeoff(db=None, project_id=1, folder_path="")
 
@@ -455,8 +454,8 @@ class TestLlmService:
     @pytest.mark.asyncio
     @patch("webapi.services.llm.create_backend", side_effect=Exception("backend error"))
     async def test_chat_error(self, mock_backend):
-        from webapi.services.llm import chat_completion
         from webapi.services.base import ServiceError
+        from webapi.services.llm import chat_completion
         with pytest.raises(ServiceError):
             await chat_completion(db=None, system="sys", user="hi")
 
@@ -465,8 +464,8 @@ class TestLlmService:
         """mock db.execute 抛错（模拟表不存在/连接失败）"""
         mock_db = MagicMock()
         mock_db.execute = AsyncMock(side_effect=Exception("no row"))
-        from webapi.services.llm import get_llm_settings
         from webapi.services.base import ServiceError
+        from webapi.services.llm import get_llm_settings
         with pytest.raises(ServiceError):
             await get_llm_settings(db=mock_db)
 
@@ -577,28 +576,28 @@ class TestOverviewByDiscipline:
 
 class TestSpecMatchService:
     def test_exact_match(self):
-        from webapi.services.spec_match import match_spec, SpecMatchStatus
+        from webapi.services.spec_match import SpecMatchStatus, match_spec
         r = match_spec("4MP", "4MP")
         assert r.status == SpecMatchStatus.EXACT
 
     def test_normalized_equal(self):
-        from webapi.services.spec_match import match_spec, SpecMatchStatus
+        from webapi.services.spec_match import SpecMatchStatus, match_spec
         r = match_spec("4 MP", "4MP")
         assert r.status == SpecMatchStatus.NORMALIZED_EQUAL
 
     def test_conflict_key_param(self):
-        from webapi.services.spec_match import match_spec, SpecMatchStatus
+        from webapi.services.spec_match import SpecMatchStatus, match_spec
         r = match_spec("4MP", "8MP")
         assert r.status == SpecMatchStatus.CONFLICT
         assert r.needs_review is True
 
     def test_unknown_missing(self):
-        from webapi.services.spec_match import match_spec, SpecMatchStatus
+        from webapi.services.spec_match import SpecMatchStatus, match_spec
         r = match_spec("", "4MP")
         assert r.status == SpecMatchStatus.UNKNOWN
 
     def test_compatible_close_numeric(self):
-        from webapi.services.spec_match import match_spec, SpecMatchStatus
+        from webapi.services.spec_match import SpecMatchStatus, match_spec
         r = match_spec("100mm", "105mm")
         # 100 vs 105 差 5% → COMPATIBLE
         assert r.status in (SpecMatchStatus.COMPATIBLE, SpecMatchStatus.CONFLICT)
@@ -616,7 +615,6 @@ class TestManifestService:
         (tmp_path / "datasets" / "lbh").mkdir(parents=True)
         (tmp_path / "datasets" / "lbh" / "manifest.json").write_text("{}")
         from app import config as cfg_mod
-        from app import db as app_db
         monkeypatch.setattr(cfg_mod, "DB_PATH", tmp_path / "test.db")
         # 改 test_data_registry_path 指向 tmp/datasets
         monkeypatch.setenv("TEST_DATA_REGISTRY_PATH", str(tmp_path / "datasets" / "lbh" / "manifest.json"))

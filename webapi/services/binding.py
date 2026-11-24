@@ -22,7 +22,6 @@ from app.binding.reviewer import reject_binding as _reject_binding
 from app.binding.version_gate import build_version_report
 from webapi.services.base import NotFoundError, ServiceError, run_sync
 
-
 # ===== P0-2: Refusal 缓存（generate 时写入，/refusals 端点读取） =====
 _refusal_cache: dict[int, list[dict]] = {}  # project_id → refusal list
 
