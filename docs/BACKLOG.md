@@ -230,6 +230,11 @@
   - 方案：工具批量解析 `D:\ifc_2026-08-24_0536` → 按专业输出「BOQ 条目 × 图纸实测量 × 证据（图层/块/实体数）」校验表（xlsx，含 人工结论/修正值/备注 列）→ 用户逐条校验 → 回收为 `datasets/lbh/truth/*.json` 真值集 → 跑 ADR-07 口径（电气 66.4% / 140 条）。
   - 验收：① 校验表生成且每行有证据列；② 用户校验完成的真值集入库并有 manifest；③ 基于真值的 precision/recall 报告产出。
 
+- [ ] **R-6 统一依赖版本：requirements.txt 与 uv.lock 不一致（含 Starlette 安全漏洞）** ｜ P1 ｜ ⬜
+  - 现状（2026-11-27 迁入 Workbench 后重建虚拟环境时发现）：`.venv` 按 `uv.lock` 安装，`.venv-webapi` 按 `requirements.txt` 安装，后者固定的版本明显更旧——如 starlette 0.38.6 / fastapi 0.115.0 / pydantic 2.8.2 / openai 1.45.0 / ezdwg 0.5.0，而 `uv.lock` 中为 starlette 0.46.2 / fastapi 0.115.14 / pydantic 2.13.5 / openai 3.8.0 / ezdwg 0.12.7。starlette < 0.40.0 受 CVE-2024-47874 影响（multipart 表单无大小限制，可耗尽内存的拒绝服务）。`.venv` 上 `pytest tests/ -q`：356 passed（2026-11-27）。
+  - 方案：以 `pyproject.toml` + `uv.lock` 为唯一依赖来源；`requirements.txt` 改为由 `uv export` 生成（或删除），Dockerfile / CI 同步改用锁定版本；`.venv-webapi` 退役，统一使用 `.venv`；开发依赖用 `uv sync --extra dev` 安装。
+  - 验收：① `requirements.txt` 与 `uv.lock` 中 starlette 等关键包版本一致，starlette ≥ 0.40.0；② Docker 镜像与 CI 均使用锁定版本；③ 统一环境下 `pytest tests/ -q` 全绿。
+
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
 ---
