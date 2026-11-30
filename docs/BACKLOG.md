@@ -237,6 +237,11 @@
   - 验收回填：① 护栏测试 `tests/test_runtime_config_guards.py::test_requirements_txt_matches_uv_lock` + `::test_requirements_txt_starlette_above_cve` 通过，requirements.txt 中 starlette==0.46.2 ≥ 0.40.0 ✅；② CI/Docker 均消费同一份 lock 导出（Dockerfile 注释更新；CI 的 uv 固定 0.12.3——export 输出格式随 uv 版本变化，防止假红；**镜像未实跑构建——本机无 docker**）；导出文件另经 `pip install --dry-run` 在 Python 3.11/win_amd64 验证全部 67 包可解析、wheel 可下载、无冲突 ✅；③ 统一环境 `.venv` 全量 `pytest tests/ -q` = 358 passed（基线 356 + 新增护栏 2，无新增失败）✅；④ 负样本验证：人为把 starlette 改回 0.38.6，护栏 2 条立即红 ✅。ruff check / format 全过。
   - 遗留：a) `openai` 1.x→3.8.0 大版本，调用点（`app/llm/embeddings.py`、`app/takeoff/llm_backends.py`、`app/llm/settings.py`）API 存在且静态验证 `chat.completions.create` / `embeddings.create` 可调用，但**未经运行时（真实 API）验证**（测试不覆盖 LLM 实调路径）；b) `passlib==1.7.4` + `bcrypt==5.0.0` 组合有已知版本探测不兼容（bcrypt≥4.1 移除 `__about__`），但全仓 grep 无任何 `passlib/CryptContext` 代码引用，仅依赖声明残留——后续可考虑从 pyproject 移除 passlib[bcrypt]；c) Dockerfile builder 的 `cargo`/`rustc` 或可精简（锁定版本关键包均有 wheel：ezdwg 0.12.7 abi3 manylinux、3.11 dry-run 全 wheel），待有 docker 环境时验证后再做；d) `.venv-webapi.bak` 待用户确认后删除；e) CI 的 dev 工具（pytest/httpx 等）仍 `pip install` 不带版本，与"单一来源"目标不一致，另行处理；f) GitHub Actions 实跑待 push。
 
+- [ ] **R-7 datasets 备份（仅剩一份）** ｜ P1 ｜ ⬜
+  - 现状（2026-11-30）：D 盘原目录已删除，`datasets/`（489 个文件、7.26 GB）只剩 `C:\Users\Solomon\Workbench\Projects\cad-boq-tool\datasets\` 这一份；它在 `.gitignore` 里（`/datasets`），也被 Workbench 备份脚本排除，不在 OneDrive 备份里。删除前两份已逐文件 SHA-256 核对一致（11-27）。
+  - 方案：把 `datasets/` 复制到外置硬盘或另一块盘，用 `wb_compare_trees.py` 比对；以后新增数据同样处理。
+  - 验收：存在第二份副本，比对脚本显示"没有意外"。
+
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
 ---
