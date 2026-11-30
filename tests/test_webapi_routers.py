@@ -417,11 +417,21 @@ def test_dataset_manifest_404(client, monkeypatch):
     assert r.status_code == 404
 
 
-def test_dataset_manifest_update_field(client, monkeypatch):
-    """更新 manifest 单字段（schema_version）"""
+def test_dataset_manifest_update_field(client, monkeypatch, tmp_path):
+    """更新 manifest 单字段（schema_version）
+
+    2026-11-24：写操作改用仓库 manifest 的临时副本，避免每次跑测试都改写被跟踪的
+    datasets/lbh/manifest.json（generated_at）。
+    """
     import os
+    import shutil
+
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    monkeypatch.setenv("TEST_DATA_REGISTRY_PATH", os.path.join(project_root, "datasets", "lbh", "manifest.json"))
+    src = os.path.join(project_root, "datasets", "lbh", "manifest.json")
+    dst = tmp_path / "datasets" / "lbh" / "manifest.json"
+    dst.parent.mkdir(parents=True)
+    shutil.copyfile(src, dst)
+    monkeypatch.setenv("TEST_DATA_REGISTRY_PATH", str(dst))
     from webapi.config import get_settings
     get_settings.cache_clear()
     r = client.post(

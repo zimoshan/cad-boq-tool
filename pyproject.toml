@@ -12,7 +12,9 @@ authors = [
 # Web 化新增依赖（与 app/ 业务层并存，业务层依赖 PySide6 已删除）
 dependencies = [
     # Web 框架
-    "fastapi>=0.115.0,<0.116.0",
+    # R-6：下限提到 0.115.14（区间内唯一版本，有意钉死）——0.115.14 要求
+    # starlette>=0.40.0，堵住 CVE-2024-47874（旧下限允许 starlette 0.38.6）
+    "fastapi>=0.115.14,<0.116.0",
     "uvicorn[standard]>=0.30.0,<0.32.0",
     "python-multipart>=0.0.9",                # 文件上传
     # 数据 + ORM
@@ -31,12 +33,12 @@ dependencies = [
     "python-jose[cryptography]>=3.3.0",       # JWT（预留，当前免登录）
     # CAD 解析（业务层，保留）
     "ezdxf>=1.4.0,<2.0.0",
-    "ezdwg>=0.5.0",                           # Rust 内核直读
+    "ezdwg>=0.12.7",                          # Rust 内核直读（R-6：0.5.0 在 Windows 解码失败且无 manylinux wheel，0.12.7 起有 abi3 wheel）
     "shapely>=2.0.0",                         # 几何（Web GLOD 后续用）
     # Excel + LLM + 嵌入（业务层）
     "openpyxl>=3.1.0",
     "ollama>=0.3.0",
-    "openai>=1.40.0",
+    "openai>=3.8.0",                          # R-6：下限提到锁定版本（1.x→3.x 调用点见 brief §6.7，API 兼容）
     # 工具
     "pyarrow>=16.0.0",                        # B3 块几何外置 parquet
     "structlog>=24.4.0",                     # R6.3 结构化日志 + access log
@@ -90,6 +92,11 @@ ignore = [
     "UP045",   # Use X | None
     "UP046",   # Use X | None for type annotations
 ]
+
+[tool.ruff.lint.isort]
+# CI（无 .venv）环境下 ruff 会把 app/ 误判为第三方导致 I001 漂移（PR #1 run 46435067623），
+# 显式声明第一方包，本地/CI 判定一致。
+known-first-party = ["app", "webapi"]
 
 # mypy 配置
 [tool.mypy]

@@ -12,8 +12,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from app.binding import candidate as cand
 import app.binding.matcher as m
+from app.binding import candidate as cand
 
 
 class EO:

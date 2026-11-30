@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.llm.schema import parse_binding_suggestion, BindingSuggestion
+from app.llm.schema import BindingSuggestion, parse_binding_suggestion
 
 
 class BindingSchemaTest(unittest.TestCase):

@@ -154,7 +154,7 @@ class TestSpecConflictDowngrade:
     @patch("app.binding.matcher.match_spec")
     @patch("app.binding.matcher.db")
     def test_conflict_downgrades_confidence(self, mock_db, mock_match, mock_cal):
-        from app.binding.matcher import _write_final, SpecMatchStatus
+        from app.binding.matcher import SpecMatchStatus, _write_final
 
         # 模拟 CONFLICT
         sm = MagicMock()
@@ -190,7 +190,7 @@ class TestSpecConflictDowngrade:
     @patch("app.binding.matcher.match_spec")
     @patch("app.binding.matcher.db")
     def test_compatible_no_downgrade(self, mock_db, mock_match, mock_cal):
-        from app.binding.matcher import _write_final, SpecMatchStatus
+        from app.binding.matcher import SpecMatchStatus, _write_final
 
         # 模拟 COMPATIBLE（非 CONFLICT）
         sm = MagicMock()
@@ -233,7 +233,7 @@ class TestQuantityRecord:
     """QuantityRecord 数据结构正确性"""
 
     def test_to_dict(self):
-        from app.boq.quantity_record import QuantityRecord, ProvenanceStep
+        from app.boq.quantity_record import ProvenanceStep, QuantityRecord
 
         qr = QuantityRecord(
             object_id=42,
@@ -269,8 +269,9 @@ class TestQuantityRecord:
         assert qr.provenance[0].step == "LLM 精排"
 
     def test_from_object(self):
-        from app.boq.quantity_record import QuantityRecord
         from types import SimpleNamespace
+
+        from app.boq.quantity_record import QuantityRecord
 
         candidate = SimpleNamespace(
             engineering_object_id=5,

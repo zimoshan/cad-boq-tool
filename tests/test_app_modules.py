@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-
 # ============================================================
 # app/boq/boq_parser.py（P0-6 B1 改后无单测，补）
 # ============================================================
@@ -301,6 +300,6 @@ class TestLlmSchema:
         assert cr.discipline == "ELV"
 
     def test_parse_classification_invalid_json(self):
-        from app.llm.schema import parse_classification, SchemaError
+        from app.llm.schema import SchemaError, parse_classification
         with pytest.raises(SchemaError):
             parse_classification("not json")

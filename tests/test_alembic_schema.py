@@ -64,8 +64,9 @@ class TestAlembicInitialSchema:
         conn.commit()
         # RBAC 5 表用 SQLAlchemy ORM（_SCHEMA 不含这些）
         # 关键：必须先 import webapi.auth.models 让 Base.metadata 收集到 SysUser 等
-        from webapi.auth import models as _auth_models  # noqa: F401
         from sqlalchemy import create_engine
+
+        from webapi.auth import models as _auth_models  # noqa: F401
         engine = create_engine(f"sqlite:///{path}")
         Base.metadata.create_all(engine)
         engine.dispose()
@@ -132,8 +133,11 @@ class TestAlembicDatasetNegative:
         # _SCHEMA 不含 test_data_registry（PG 专属 alembic 0003）
         # 测试 alembic 升级到 0003 应创建
         # 简化：手动调 SQLAlchemy create_all
-        from webapi.services.dataset import TestDataRegistry
         from webapi.db.base import Base
+
+        # 副作用导入：注册 TestDataRegistry 到 Base.metadata（ruff F401 自动修复曾误删，导致建表缺失）
+        from webapi.services.dataset import TestDataRegistry  # noqa: F401
+
         conn, _ = sqlite_db
         # 改 Base.metadata.create_all 写到 sqlite
         engine = __import__("sqlalchemy").create_engine(f"sqlite:///{sqlite_db[1]}")

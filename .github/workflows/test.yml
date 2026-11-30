@@ -11,7 +11,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # 必过：R-1 运行时默认配置（SQLite 单库，无 PG 服务）
   # P0-1（2026-11-23）：原 CI 只跑 PG，测的是生产默认不走的路径
-  # P0-2：只按 requirements.txt 安装（与 Dockerfile 一致），pyproject / requirements 漂移在这里暴露
+  # R-6（2026-11-27）：requirements.txt 改为 uv export 生成产物（唯一来源 pyproject + uv.lock），
+  #   先「重新 export + diff」证明文件==lock，再按它安装（与 Dockerfile 一致）
   # ---------------------------------------------------------------------------
   backend-tests:
     name: backend sqlite (Python ${{ matrix.python-version }})
@@ -32,7 +33,22 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install dependencies (requirements.txt only, same as Dockerfile)
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          # 锁定 uv 版本：export 输出格式（# via 注释/排序/lock revision）随版本变化，
+          # CI 的 uv 与本地不一致会让 git diff --exit-code 产生与依赖漂移无关的假红
+          version: "0.12.3"
+
+      - name: Verify uv.lock is current and requirements.txt matches uv.lock
+        # R-6：requirements.txt 只允许由 uv export 生成；手工改动在这里失败
+        # （export 头注释含 -o 路径，必须写回同名文件再 git diff，否则头注释产生假 diff）
+        run: |
+          uv lock --check
+          uv export --no-emit-project --no-dev --no-hashes --frozen -o requirements.txt
+          git diff --exit-code requirements.txt
+
+      - name: Install dependencies (exported lock, same as Dockerfile)
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -70,21 +86,23 @@ jobs:
       postgis:
         image: postgis/postgis:16-3.4
         env:
-          POSTGRES_DB: cadboq_test
-          POSTGRES_USER: cadboq_test
-          POSTGRES_PASSWORD: cadboq_test
+          # 凭据与下方 DATABASE_URL / psql 命令对齐（test/test/test）；
+          # 原 cadboq_test 与连接串不一致 → 启用扩展即 42704 密码认证失败（PR #1 run 46435067623）
+          POSTGRES_DB: test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
           TZ: Asia/Shanghai
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U cadboq_test -d cadboq_test"
+          --health-cmd "pg_isready -U test -d test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
       AUTH_MODE: no_login
-      DATABASE_URL: postgresql+asyncpg://cadboq_test:cadboq_test@localhost:5432/cadboq_test
-      DATABASE_URL_SYNC: postgresql+psycopg://cadboq_test:cadboq_test@localhost:5432/cadboq_test
+      DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/test
+      DATABASE_URL_SYNC: postgresql+psycopg://test:test@localhost:5432/test
       SECRET_KEY: test-secret-key-for-ci
     steps:
       - uses: actions/checkout@v4
@@ -98,14 +116,16 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e .  # editable install so `webapi` module is importable by alembic env.py
+          # R-6：--no-deps 防止按 pyproject 区间重新解析（版本以导出的 lock 为准）；
+          # editable install 仍保留：alembic env.py 需要 `webapi` 可导入
+          pip install -e . --no-deps
           pip install -r requirements.txt
           pip install pytest pytest-asyncio httpx pytest-cov
 
       - name: Enable PostGIS extension
         run: |
-          PGPASSWORD=cadboq_test psql -h localhost -U cadboq_test -d cadboq_test -c "CREATE EXTENSION IF NOT EXISTS postgis;"
-          PGPASSWORD=cadboq_test psql -h localhost -U cadboq_test -d cadboq_test -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'
+          PGPASSWORD=test psql -h localhost -U test -d test -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+          PGPASSWORD=test psql -h localhost -U test -d test -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'
 
       - name: Run alembic migrations
         run: |
@@ -153,9 +173,11 @@ jobs:
           cache: pip
 
       - name: Install ruff
-        run: pip install ruff
+        # 对齐 uv.lock 锁定版本（R-6 单一来源原则）；不钉版本时 latest 的 isort
+        # 分类判定漂移会让 CI 红（PR #1：0.17.6 与本地 0.16.6 判定不一致）
+        run: pip install ruff==0.16.6
 
       - name: Run ruff
         run: |
-          ruff check webapi/ app/
+          ruff check webapi/ app/ tests/
           ruff format --check webapi/ app/

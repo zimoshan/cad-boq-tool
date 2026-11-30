@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import unittest
 
-from app.binding.text_norm import string_similarity, compact
 from app.binding import rule_matcher as rm
+from app.binding.text_norm import string_similarity
 
 
 class SimilarityTest(unittest.TestCase):

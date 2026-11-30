@@ -10,7 +10,16 @@ __pycache__/
 graphify-out/
 # 2026-09-06: docs/ 不再整体 ignore（之前忽略导致 docs/_removed/ 等新子目录无法跟踪）；
 # docs/ 下基本无污染文件；未来 webui/node_modules 等新项目目录用 webui/node_modules/ 单独 ignore
-.claude/
+# .claude/：规则、Agent、Skill、Hook、workflow 纳入版本管理（2026-11-30，Workbench P2 决定）。
+# 以下为本机私有或生成物，不入库：
+.claude/settings.local.json
+.claude/*.bak
+.claude/*.bak-*
+.claude/**/*.bak
+.claude/**/*.bak-*
+.claude/worktrees/
+# 含身份与履历（Workbench D-08：不进任何远端），保留在本机
+.claude/CLAUDE.user-profile.md
 
 # Web 化新增（2026-09-06）
 htmlcov/
@@ -41,6 +50,8 @@ webapi/auth/casbin_policy.csv
 webapi/__pycache__/
 # 临时测试输出
 /tmp/cad-boq-test-*
+# 运行时 SQLite 产物（2026-11-24：data/cad_boq.db 等不入仓）
+data/*.db
 /datasets
 # tsc/vite 构建产物（tsbuildinfo + 生成的 js/d.ts）
 webui/*.tsbuildinfo

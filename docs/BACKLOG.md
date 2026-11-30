@@ -209,26 +209,41 @@
 
 > 来源：2026-11-23 架构可行性评审（HEAD `ce53e11`）。用户决策：① 数据源按推荐取性能需求最小方案；② 事件循环与静默失败按推荐修复；③ DWG 改直读、不调 ODA；④ 先解析再人工校验形成真值集；⑤ BACKLOG 状态回填（已完成，见 Phase 2/4/5、P0-10、P1-3 回填注记）。
 
-- [ ] **R-1 统一运行时数据源：SQLite 单库（WAL）** ｜ P0 ｜ 🚧 2026-11-23
+- [x] **R-1 统一运行时数据源：SQLite 单库（WAL）** ｜ P0 ｜ ✅ 2026-11-30
+  - 验收回填（2026-11-30 核销）：① 守护测试 `tests/test_runtime_config_guards.py::test_webapi_engine_shares_business_sqlite_file` 断言路径一致 ✅；② 业务层写入经 `run_sync` 同库读出（`test_webapi_routers` / `test_webapi_services` 绑定用例覆盖）✅；③ `docker-compose.yml` postgis `profiles: ["with-pg"]`，默认不启动 ✅；④ 架构设计 v2.0 §ADR-02 已改写为"运行时存储 SQLite 唯一" ✅。实现见 commit `4673974`；全量 pytest 358 passed（2026-11-30 本机）。
   - 现状：app 业务层同步 sqlite3 写 `~/.cad-boq-tool/projects.db`；webapi 默认连 PG（asyncpg）→ 两库各写各的，绑定候选/提取/算量结果在 PG 部署下读不到。ADR-02（SQLite）与 §6 技术栈（PG）互相矛盾。
   - 方案（性能需求最小）：运行时**只用一个 SQLite 文件**，webapi 默认 `sqlite+aiosqlite:///<DB_PATH>` 与业务层共用；连接时统一 `journal_mode=WAL` + `busy_timeout` + `foreign_keys=ON`；PG/PostGIS 降为 compose 可选 profile（`with-pg`），不再是默认依赖；`app/db.py` 补 `negative_sample` 表；ADR-02 / §6 技术栈同步改写。理由：单用户局域网、单进程，SQLite WAL 读并发足够，省掉 PG 容器（约 200–500MB 常驻内存）和跨库同步。
   - 验收：① 未设 `DATABASE_URL` 时 webapi 与 app 指向同一文件（单测断言路径一致）；② 业务层写入的 binding_candidate 可经 `GET /api/binding/candidates` 读出（集成测试，真实 SQLite）；③ `docker compose up` 默认不启动 postgis；④ ADR-02 与 §6 无矛盾。
-- [ ] **R-2 CPU/LLM 任务移出事件循环 + Job 状态落库** ｜ P0 ｜ 🚧 2026-11-23
+- [ ] **R-2 CPU/LLM 任务移出事件循环 + Job 状态落库** ｜ P0 ｜ 🚧 2026-11-30 进展回填
+  - 进展（2026-11-30 核销检查）：主体已落地——`webapi/services/base.py` `run_sync`（anyio.to_thread）接入 binding/boq 等服务（commit `4673974`）；`job_record` 表建表于 `app/db.py`（含 idx_job_status）。**验收① grep 直接调用为 0 与全量测试已过；验收②（长任务期 /api/health <200ms）与③（重启后查历史 job）尚无专门测试**，待补测后关账。
   - 现状：service 层 async 函数内同步调用 matcher/reviewer/takeoff，阻塞事件循环；webapi 内 to_thread/ProcessPool 0 处；Job 只在内存。
   - 方案：webapi service 调用同步业务函数一律经 `anyio.to_thread.run_sync`（业务层 `threading.local` 连接天然按线程隔离）；JobManager 执行同步任务同样走线程；Job 终态写 SQLite `job_record` 表，重启后可查历史。
   - 验收：① webapi/services 中对 app 同步重函数的直接调用为 0（grep 检查）；② 测试：长任务运行期间 `/api/health` 响应 <200ms；③ 重启后 `GET /api/jobs/{id}` 可查已完成 job。
-- [ ] **R-3 负样本写入修复 + 静默吞异常清理** ｜ P0 ｜ 🚧 2026-11-23
+- [x] **R-3 负样本写入修复 + 静默吞异常清理** ｜ P0 ｜ ✅ 2026-11-30
+  - 验收回填（2026-11-30 核销）：① `reviewer.reject_binding` 同连接写 `negative_sample`（`insert_negative_sample`，字段 `confidence_at_reject`/`method` 对齐），失败 `logger.exception` + 返回 `negative_sample_logged=False`（`app/binding/reviewer.py` L189–217）✅；② webapi 内裸 `except Exception: pass` grep = 0（现存 `except Exception` 均带日志/明确处理）✅；③ 全量 pytest 358 passed。实现见 commit `4673974`。
   - 现状：见 P5-2 回填原因；webapi 内 `except Exception: pass` 类 20 处（binding 13 / audit 4 / cad 1 / session 1 / casbin 1）。
   - 方案：删除错误的 `_log_negative_sample`；`reject_binding` 在业务线程内用同一 SQLite 连接读候选→写 negative_sample→commit，字段对齐（confidence→confidence_at_reject，method→method）；失败记 `logger.exception` 并在响应带 `negative_sample_logged=false`；其余 `except: pass` 逐个改为「明确异常类型 + 日志」或删除。
   - 验收：① 单测：reject 后 negative_sample 新增 1 行且 confidence/method 正确；② 写入失败时日志可见、响应标记 false；③ webapi 内裸 `except Exception: pass` = 0。
 - [ ] **R-4 DWG 直读（去 ODA 依赖）** ｜ P1 ｜ 🚧 2026-11-23（调研中）
   - 现状：Linux 镜像无转换器；ezdwg 0.5.0 在部分 DWG 上解码失败（tests/conftest.py collect_ignore 注记）。
+  - 进展 2026-11-27：ezdwg 已随 R-6 升至 0.12.7（abi3 wheel，Windows/Linux 均有预编译包）；`tests/conftest.py` 的 `test_dwg_first.py` collect_ignore 注记写明"R-4 升级 ezdwg 后恢复"，该条件已满足，可评估恢复这两个测试用例。
   - 方案：调研直读组件（ezdwg / LibreDWG / ACadSharp 等）→ 选主读 + 备读引擎；与已有 DXF（ezdxf）做实体计数/长度/块计数对拍；GPL 组件仅以子进程 CLI 隔离调用。
   - 验收：① 调研报告入 `docs/`；② LBH 样本 DWG 直读成功率与对拍偏差有数据；③ Docker 镜像无 ODA 也能完成解析。
 - [ ] **R-5 LBH 真值数据集（解析初稿 + 人工校验）** ｜ P0 ｜ 🚧 2026-11-23
   - 现状：P1-3 未做；`data/cad_boq.db` 0 字节；无真值，准确率无依据。
   - 方案：工具批量解析 `D:\ifc_2026-08-24_0536` → 按专业输出「BOQ 条目 × 图纸实测量 × 证据（图层/块/实体数）」校验表（xlsx，含 人工结论/修正值/备注 列）→ 用户逐条校验 → 回收为 `datasets/lbh/truth/*.json` 真值集 → 跑 ADR-07 口径（电气 66.4% / 140 条）。
   - 验收：① 校验表生成且每行有证据列；② 用户校验完成的真值集入库并有 manifest；③ 基于真值的 precision/recall 报告产出。
+
+- [x] **R-6 统一依赖版本：requirements.txt 与 uv.lock 不一致（含 Starlette 安全漏洞）** ｜ P1 ｜ ✅ 2026-11-27
+  - 现状（2026-11-27 迁入 Workbench 后重建虚拟环境时发现）：`.venv` 按 `uv.lock` 安装，`.venv-webapi` 按 `requirements.txt` 安装，后者固定的版本明显更旧——如 starlette 0.38.6 / fastapi 0.115.0 / pydantic 2.8.2 / openai 1.45.0 / ezdwg 0.5.0，而 `uv.lock` 中为 starlette 0.46.2 / fastapi 0.115.14 / pydantic 2.13.5 / openai 3.8.0 / ezdwg 0.12.7。starlette < 0.40.0 受 CVE-2024-47874 影响（multipart 表单无大小限制，可耗尽内存的拒绝服务）。`.venv` 上 `pytest tests/ -q`：356 passed（2026-11-27）。
+  - 方案（已批准 brief：`docs/briefs/2026-11-27_R-6_统一依赖版本.md`）：以 `pyproject.toml` + `uv.lock` 为唯一依赖来源；`requirements.txt` 改为 `uv export --no-emit-project --no-dev --no-hashes --frozen` 生成产物；CI 加「`uv lock --check` + 重新 export + `git diff --exit-code`」漂移即红；`pyproject` 关键包下限收紧（`fastapi>=0.115.14`——该版本要求 `starlette>=0.40.0`，堵 CVE；`ezdwg>=0.12.7`；`openai>=3.8.0`）；`.venv-webapi` 退役（改名 `.venv-webapi.bak`，待删除确认）。
+  - 验收回填：① 护栏测试 `tests/test_runtime_config_guards.py::test_requirements_txt_matches_uv_lock` + `::test_requirements_txt_starlette_above_cve` 通过，requirements.txt 中 starlette==0.46.2 ≥ 0.40.0 ✅；② CI/Docker 均消费同一份 lock 导出（Dockerfile 注释更新；CI 的 uv 固定 0.12.3——export 输出格式随 uv 版本变化，防止假红；**镜像未实跑构建——本机无 docker**）；导出文件另经 `pip install --dry-run` 在 Python 3.11/win_amd64 验证全部 67 包可解析、wheel 可下载、无冲突 ✅；③ 统一环境 `.venv` 全量 `pytest tests/ -q` = 358 passed（基线 356 + 新增护栏 2，无新增失败）✅；④ 负样本验证：人为把 starlette 改回 0.38.6，护栏 2 条立即红 ✅。ruff check / format 全过。
+  - 遗留：a) `openai` 1.x→3.8.0 大版本，调用点（`app/llm/embeddings.py`、`app/takeoff/llm_backends.py`、`app/llm/settings.py`）API 存在且静态验证 `chat.completions.create` / `embeddings.create` 可调用，但**未经运行时（真实 API）验证**（测试不覆盖 LLM 实调路径）；b) `passlib==1.7.4` + `bcrypt==5.0.0` 组合有已知版本探测不兼容（bcrypt≥4.1 移除 `__about__`），但全仓 grep 无任何 `passlib/CryptContext` 代码引用，仅依赖声明残留——后续可考虑从 pyproject 移除 passlib[bcrypt]；c) Dockerfile builder 的 `cargo`/`rustc` 或可精简（锁定版本关键包均有 wheel：ezdwg 0.12.7 abi3 manylinux、3.11 dry-run 全 wheel），待有 docker 环境时验证后再做；d) `.venv-webapi.bak` 待用户确认后删除；e) CI 的 dev 工具（pytest/httpx 等）仍 `pip install` 不带版本，与"单一来源"目标不一致，另行处理；f) GitHub Actions 实跑待 push。
+
+- [ ] **R-7 datasets 备份（仅剩一份）** ｜ P1 ｜ ⬜
+  - 现状（2026-11-30）：D 盘原目录已删除，`datasets/`（489 个文件、7.26 GB）只剩 `C:\Users\Solomon\Workbench\Projects\cad-boq-tool\datasets\` 这一份；它在 `.gitignore` 里（`/datasets`），也被 Workbench 备份脚本排除，不在 OneDrive 备份里。删除前两份已逐文件 SHA-256 核对一致（11-27）。
+  - 方案：把 `datasets/` 复制到外置硬盘或另一块盘，用 `wb_compare_trees.py` 比对；以后新增数据同样处理。
+  - 验收：存在第二份副本，比对脚本显示"没有意外"。
 
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
@@ -246,26 +261,30 @@
   - 实现位置：`app/takeoff/block_legend.py` 或新增 `app/ocr/paddle_ocr.py`。
   - 验收：图例裸文字历史失败用例能识别出规格；完全本地离线运行；无 LLM API 成本。
 
-- [ ] **P0-2 Refusal 策略：no_match 结构化拒绝原因**｜ P0 ｜ 🚧 2026-09-08
+- [x] **P0-2 Refusal 策略：no_match 结构化拒绝原因**｜ P0 ｜ ✅ 2026-11-30（核销）
+  - 回填说明：`_diagnose_no_match` + `_log_refusal` 已在 `app/binding/matcher.py`（4 个 no_match 分支全覆盖），`tests/test_refusal.py` 13 例全绿（功能 commit `5c03b43`，2026-11-23 前已落地，清单未勾选）。
   - 现状：`no_match` 仅计数、静默 skip，用户不知道哪个工程对象没绑定。
   - 方案：`matcher.py` 新增 `_diagnose_no_match(eo, boq_items) -> str`（无块名/图层名 → BOQ 为空 → EO 无可搜索文本 → BOQ 无关键词交集）；`db.py` 新增 `log_binding_refusal` 落库（可用）。参考[评审 §五-②](docs/REVIEW_TECH_ROUTE_2026-09-06.md)。
   - 验收：对每个 no_match 工程对象可查到结构化拒绝原因；UI/日志可展示；`stats["no_match"]` 计数保留。
 
 ### P1
 
-- [ ] **P1-1 CIR 统一 Schema（结构化溯源链）**｜ P1 ｜ ⬜
+- [x] **P1-1 CIR 统一 Schema（结构化溯源链）**｜ P1 ｜ ✅ 2026-11-30（核销）
+  - 回填说明：`app/boq/quantity_record.py` `QuantityRecord`（object_id/value/unit/method/confidence/provenance 溯源链）已落地（commit `ce53e11`），`tests/test_app_modules.py` 覆盖；提取/绑定/回写链路结构化返回。
   - 现状：confidence 字段 + reason 字符串，无法展开"这条置信度从哪条规则/LLM 调用而来"。
   - 方案：新增 `app/models/quantity_record.py`（`QuantityRecord{object_id, value, unit, method, confidence, provenance[], source_sheet_id, source_entity_ids}`）；改造 `extractor.py` / `matcher.py` / `writeback.py` 返回结构；审核层可展开 provenance（参考 [评审 §五-③](docs/REVIEW_TECH_ROUTE_2026-09-06.md)）。
   - 验收：审核层能展开任意一条量的来源链（规则名/LLM run id/实体锚点）；回写层附带置信度。
 
-- [ ] **P1-2 准确率评测闭环（= 方法论 P0 项）**｜ P1 ｜ ⬜
+- [ ] **P1-2 准确率评测闭环（= 方法论 P0 项）**｜ P1 ｜ 🚧 2026-11-30 进展回填
+  - 进展（2026-11-30 核销检查）：结构化报告已落地（commit `21ee014`：by_discipline/spec_match/accuracy 分层输出）。**缺口 = 真值集**：当前 precision 仍是人工采纳率口径，对照真值的 precision/recall（`precision_vs_truth`）依赖 R-5 LBH 真值集完成。R-5 落地后本条方可关账。
   - 现状：定性 ~78% 无量化基准（[评审 §1.3](docs/REVIEW_TECH_ROUTE_2026-09-06.md)）。
   - 方案：留存集（20% 历史项目不参与规则更新）→ 按绑定方法（rule/embedding/LLM）分层统计 precision/recall → 每次 LLM prompt 改动后对比 delta → 输出结构化报告（method/precision/recall/by_discipline）。
   - 验收：首次基准产出一封结构化报告；后续 LLM prompt / 规则变更前后可对比数值。
 
 ### P2
 
-- [ ] **P2-1 规格硬冲突处理**｜ P2 ｜ ⬜
+- [x] **P2-1 规格硬冲突处理**｜ P2 ｜ ✅ 2026-11-30（核销）
+  - 回填说明：CONFLICT 候选降分至 0.1 + `[CONFLICT]` 标记 + spec_match CONFLICT 不阻断但带 `needs_review` 返回（commit `7cee29f`；`app/binding/spec_match.py` 5 状态 + `tests/test_spec_match.py` 10 例全绿）。跨图规格冲突不再被自动合并错绑，冲突项可见可修，验收达成。
   - 现状：同一图块名跨图纸规格不同 → 候选按 block_name 聚合无规格差异分层（痛点 5）。
   - 方案（方向，待细化）：候选按 `block_name + 规格特征` 分组；冲突时降级为人工复核。
   - 验收：跨图规格冲突不再被自动合并错绑；冲突项可见可修。

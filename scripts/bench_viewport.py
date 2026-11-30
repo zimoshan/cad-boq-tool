@@ -1,8 +1,8 @@
 """P3-4 视口查询性能实测（SQLite 双引擎本地分支）
 
-用法（须在项目根执行，用 webapi 的 venv）：
+用法（须在项目根执行，R-6 后统一用 .venv）：
     DATABASE_URL=sqlite+aiosqlite:///<abs path to projects.db> \
-    ./.venv-webapi/Scripts/python.exe scripts/bench_viewport.py
+    ./.venv/Scripts/python.exe scripts/bench_viewport.py
 
 对每个 sheet（73 1.2万 / 74 4万 / 75 7.9万）测三种 bbox：
   - full     全图（fit 后的视口，覆盖全画面）

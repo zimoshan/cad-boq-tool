@@ -107,7 +107,7 @@ cd /opt/cad-boq-tool
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements.txt  # R-6：本文件是 uv export 生成产物（源=pyproject+uv.lock），勿手改
 
 # 环境配置
 cp env.example .env
@@ -184,7 +184,7 @@ sudo systemctl reload nginx
 
 ```bash
 # 后端
-source .venv/bin/activate  # 或 source .venv-webapi/bin/activate
+source .venv/bin/activate  # R-6 后唯一环境（.venv-webapi 已退役）
 uvicorn webapi.main:app --reload --port 8521
 
 # 前端（另开终端，需 Node 18+）

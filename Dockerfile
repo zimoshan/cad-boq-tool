@@ -18,6 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 拷贝依赖清单
+# R-6（2026-11-27）：requirements.txt 是 `uv export --no-emit-project --no-dev --no-hashes --frozen`
+# 的生成产物（唯一来源 pyproject.toml + uv.lock），版本与 CI 测试环境完全一致；勿手改。
 COPY requirements.txt /tmp/requirements.txt
 
 # 安装 Python 依赖到独立路径（供 runtime 拷贝）

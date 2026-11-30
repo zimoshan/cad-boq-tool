@@ -15,7 +15,8 @@ import json
 import pytest
 
 from app import db
-from app.binding import reviewer, candidate as cand
+from app.binding import candidate as cand
+from app.binding import reviewer
 
 
 @pytest.fixture

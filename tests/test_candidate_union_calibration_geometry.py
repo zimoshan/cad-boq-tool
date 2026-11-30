@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
-from app.binding.candidate_union import union_candidates, lexical_layer
 from app.binding.calibration import CalibrationInput, calibrate
+from app.binding.candidate_union import lexical_layer, union_candidates
 from app.cad.geometry_optimizer import (
     hatch_polygon_area,
     parallel_line_centerline,

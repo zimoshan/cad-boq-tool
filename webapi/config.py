@@ -39,11 +39,15 @@ class Settings(BaseSettings):
     # R-1（2026-11-23）：运行时默认与业务层（app/db.py）共用同一个 SQLite 文件（WAL），
     # 单进程局域网部署无需 PG。需要 PG 时显式设置 DATABASE_URL（compose profile with-pg）。
     database_url: str = Field(
-        default_factory=lambda: _default_sqlite_url(async_driver=True),  # 旧 PG 默认（仅参考，需 PG 时用 DATABASE_URL 覆盖）："postgresql+asyncpg://cadboq:cadboq_dev@localhost:5432/cadboq",
+        default_factory=lambda: _default_sqlite_url(
+            async_driver=True
+        ),  # 旧 PG 默认（仅参考，需 PG 时用 DATABASE_URL 覆盖）："postgresql+asyncpg://cadboq:cadboq_dev@localhost:5432/cadboq",
         description="async 驱动，运行时用",
     )
     database_url_sync: str = Field(
-        default_factory=lambda: _default_sqlite_url(async_driver=False),  # 旧 PG 默认（仅参考）："postgresql+psycopg://cadboq:cadboq_dev@localhost:5432/cadboq",
+        default_factory=lambda: _default_sqlite_url(
+            async_driver=False
+        ),  # 旧 PG 默认（仅参考）："postgresql+psycopg://cadboq:cadboq_dev@localhost:5432/cadboq",
         description="sync 驱动，alembic/sqlite_to_pg.py 用",
     )
     sqlite_backup_path: str = ""
