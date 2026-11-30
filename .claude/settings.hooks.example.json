@@ -1,0 +1,57 @@
+{
+  "_comment": "示例配置：合并进目标仓库 .claude/settings.json。CLI 优先策略下的输出治理 —— 目标是把命令输出在进入上下文前削减掉绝大部分。注意：deny 表与 Stop 命令均为通用默认值，按目标仓库技术栈自行增删。",
+
+  "env": {
+    "_comment_env": "MCP 输出上限与 Bash 输出上限。ENABLE_PROMPT_CACHING_1H 建议也在 shell env 里设置（缓存窗口默认已降到 5 分钟，超时重建按 1.25x 计费）。",
+    "MAX_MCP_OUTPUT_TOKENS": "8000",
+    "BASH_MAX_OUTPUT_LENGTH": "20000",
+    "ENABLE_PROMPT_CACHING_1H": "1"
+  },
+
+  "permissions": {
+    "_comment_deny": "高噪音 / 敏感目录，避免被读进上下文或泄密。除前 3 项外均可按技术栈增删：frontend 可加 .next/ dist/，Rust 加 target/，Java 加 target/ build/。",
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/)",
+      "Read(./node_modules/)",
+      "Read(./dist/)",
+      "Read(./build/)",
+      "Read(./coverage/)",
+      "Read(./tmp/)",
+      "Read(./logs/)",
+      "Read(./__pycache__/)",
+      "Read(./.venv/)",
+      "Read(./venv/)",
+      "Read(./.git/)"
+    ]
+  },
+
+  "hooks": {
+    "_comment_hooks": "PreToolUse 削减 Bash 输出；Stop 为通知语义（退出码不回传、不阻塞），仅在门禁未配置时打印一次 Python 兜底快照。要真硬门禁（响应用 exit 2 阻断）需按 hook 规范给 decision: block，且只用于异步强制的 CI/发布场景。",
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "_note": "测试与 diff 输出走显式过滤器（只留 FAIL/ERROR 及后 5 行，最多 100 行）。比 rtk 更可控：rtk 会静默吞掉关键错误。rtk 适合 git log / 构建日志这类高噪音、低信息密度的命令，二者是双轨，不要互相替代。",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/filter-test-output.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "_note": "门禁命令必须从 .claude/quality-gates.md 读取；下面这条是「门禁未配置时」的 Python 默认兜底，非 Python 项目请按门禁表替换或删除。配置好 quality-gates.md 后本钩子自动退出，门禁由 /verify 负责运行——Stop 是通知语义，不要用它伪装通过。",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f .claude/quality-gates.md && exit 0; command -v pytest >/dev/null 2>&1 || exit 0; { pytest -q 2>&1; echo \"__EXIT_CODE__=$?\"; } | grep -E 'FAIL|ERROR|__EXIT_CODE__=' | head -100"
+          }
+        ]
+      }
+    ]
+  }
+}
