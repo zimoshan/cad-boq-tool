@@ -86,14 +86,16 @@ jobs:
       postgis:
         image: postgis/postgis:16-3.4
         env:
-          POSTGRES_DB: cadboq_test
-          POSTGRES_USER: cadboq_test
+          # 凭据与下方 DATABASE_URL / psql 命令对齐（test/test/test）；
+          # 原 cadboq_test 与连接串不一致 → 启用扩展即 42704 密码认证失败（PR #1 run 46435067623）
+          POSTGRES_DB: test
+          POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           TZ: Asia/Shanghai
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U cadboq_test -d cadboq_test"
+          --health-cmd "pg_isready -U test -d test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -171,7 +173,9 @@ jobs:
           cache: pip
 
       - name: Install ruff
-        run: pip install ruff
+        # 对齐 uv.lock 锁定版本（R-6 单一来源原则）；不钉版本时 latest 的 isort
+        # 分类判定漂移会让 CI 红（PR #1：0.17.6 与本地 0.16.6 判定不一致）
+        run: pip install ruff==0.16.6
 
       - name: Run ruff
         run: |

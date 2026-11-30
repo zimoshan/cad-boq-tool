@@ -93,6 +93,11 @@ ignore = [
     "UP046",   # Use X | None for type annotations
 ]
 
+[tool.ruff.lint.isort]
+# CI（无 .venv）环境下 ruff 会把 app/ 误判为第三方导致 I001 漂移（PR #1 run 46435067623），
+# 显式声明第一方包，本地/CI 判定一致。
+known-first-party = ["app", "webapi"]
+
 # mypy 配置
 [tool.mypy]
 python_version = "3.12"
