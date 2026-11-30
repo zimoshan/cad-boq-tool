@@ -35,9 +35,12 @@ jobs:
         with:
           fetch-depth: 1
 
-      # 只读审计：读 quality-gates.md，command -v 探测每条命令可执行性；
+      # 只读审计：读 quality-gates.md， command -v 探测每条命令可执行性；
       # 领域门禁做静态/只读检查。不执行验证命令本体（见文件头注释）。
+      # 2026-11-30：runner 无 claude CLI 且 ANTHROPIC_API_KEY 未配置 → 暂不阻塞合并；
+      # 配好前置后删掉 continue-on-error 恢复门禁语义（见 PR #1 讨论）。
       - name: Audit quality gates via Claude Code (headless, read-only)
+        continue-on-error: true
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
