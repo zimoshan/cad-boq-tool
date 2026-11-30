@@ -223,6 +223,7 @@
   - 验收：① 单测：reject 后 negative_sample 新增 1 行且 confidence/method 正确；② 写入失败时日志可见、响应标记 false；③ webapi 内裸 `except Exception: pass` = 0。
 - [ ] **R-4 DWG 直读（去 ODA 依赖）** ｜ P1 ｜ 🚧 2026-11-23（调研中）
   - 现状：Linux 镜像无转换器；ezdwg 0.5.0 在部分 DWG 上解码失败（tests/conftest.py collect_ignore 注记）。
+  - 进展 2026-11-27：ezdwg 已随 R-6 升至 0.12.7（abi3 wheel，Windows/Linux 均有预编译包）；`tests/conftest.py` 的 `test_dwg_first.py` collect_ignore 注记写明"R-4 升级 ezdwg 后恢复"，该条件已满足，可评估恢复这两个测试用例。
   - 方案：调研直读组件（ezdwg / LibreDWG / ACadSharp 等）→ 选主读 + 备读引擎；与已有 DXF（ezdxf）做实体计数/长度/块计数对拍；GPL 组件仅以子进程 CLI 隔离调用。
   - 验收：① 调研报告入 `docs/`；② LBH 样本 DWG 直读成功率与对拍偏差有数据；③ Docker 镜像无 ODA 也能完成解析。
 - [ ] **R-5 LBH 真值数据集（解析初稿 + 人工校验）** ｜ P0 ｜ 🚧 2026-11-23
@@ -230,10 +231,11 @@
   - 方案：工具批量解析 `D:\ifc_2026-08-24_0536` → 按专业输出「BOQ 条目 × 图纸实测量 × 证据（图层/块/实体数）」校验表（xlsx，含 人工结论/修正值/备注 列）→ 用户逐条校验 → 回收为 `datasets/lbh/truth/*.json` 真值集 → 跑 ADR-07 口径（电气 66.4% / 140 条）。
   - 验收：① 校验表生成且每行有证据列；② 用户校验完成的真值集入库并有 manifest；③ 基于真值的 precision/recall 报告产出。
 
-- [ ] **R-6 统一依赖版本：requirements.txt 与 uv.lock 不一致（含 Starlette 安全漏洞）** ｜ P1 ｜ ⬜
+- [x] **R-6 统一依赖版本：requirements.txt 与 uv.lock 不一致（含 Starlette 安全漏洞）** ｜ P1 ｜ ✅ 2026-11-27
   - 现状（2026-11-27 迁入 Workbench 后重建虚拟环境时发现）：`.venv` 按 `uv.lock` 安装，`.venv-webapi` 按 `requirements.txt` 安装，后者固定的版本明显更旧——如 starlette 0.38.6 / fastapi 0.115.0 / pydantic 2.8.2 / openai 1.45.0 / ezdwg 0.5.0，而 `uv.lock` 中为 starlette 0.46.2 / fastapi 0.115.14 / pydantic 2.13.5 / openai 3.8.0 / ezdwg 0.12.7。starlette < 0.40.0 受 CVE-2024-47874 影响（multipart 表单无大小限制，可耗尽内存的拒绝服务）。`.venv` 上 `pytest tests/ -q`：356 passed（2026-11-27）。
-  - 方案：以 `pyproject.toml` + `uv.lock` 为唯一依赖来源；`requirements.txt` 改为由 `uv export` 生成（或删除），Dockerfile / CI 同步改用锁定版本；`.venv-webapi` 退役，统一使用 `.venv`；开发依赖用 `uv sync --extra dev` 安装。
-  - 验收：① `requirements.txt` 与 `uv.lock` 中 starlette 等关键包版本一致，starlette ≥ 0.40.0；② Docker 镜像与 CI 均使用锁定版本；③ 统一环境下 `pytest tests/ -q` 全绿。
+  - 方案（已批准 brief：`docs/briefs/2026-11-27_R-6_统一依赖版本.md`）：以 `pyproject.toml` + `uv.lock` 为唯一依赖来源；`requirements.txt` 改为 `uv export --no-emit-project --no-dev --no-hashes --frozen` 生成产物；CI 加「`uv lock --check` + 重新 export + `git diff --exit-code`」漂移即红；`pyproject` 关键包下限收紧（`fastapi>=0.115.14`——该版本要求 `starlette>=0.40.0`，堵 CVE；`ezdwg>=0.12.7`；`openai>=3.8.0`）；`.venv-webapi` 退役（改名 `.venv-webapi.bak`，待删除确认）。
+  - 验收回填：① 护栏测试 `tests/test_runtime_config_guards.py::test_requirements_txt_matches_uv_lock` + `::test_requirements_txt_starlette_above_cve` 通过，requirements.txt 中 starlette==0.46.2 ≥ 0.40.0 ✅；② CI/Docker 均消费同一份 lock 导出（Dockerfile 注释更新；CI 的 uv 固定 0.12.3——export 输出格式随 uv 版本变化，防止假红；**镜像未实跑构建——本机无 docker**）；导出文件另经 `pip install --dry-run` 在 Python 3.11/win_amd64 验证全部 67 包可解析、wheel 可下载、无冲突 ✅；③ 统一环境 `.venv` 全量 `pytest tests/ -q` = 358 passed（基线 356 + 新增护栏 2，无新增失败）✅；④ 负样本验证：人为把 starlette 改回 0.38.6，护栏 2 条立即红 ✅。ruff check / format 全过。
+  - 遗留：a) `openai` 1.x→3.8.0 大版本，调用点（`app/llm/embeddings.py`、`app/takeoff/llm_backends.py`、`app/llm/settings.py`）API 存在且静态验证 `chat.completions.create` / `embeddings.create` 可调用，但**未经运行时（真实 API）验证**（测试不覆盖 LLM 实调路径）；b) `passlib==1.7.4` + `bcrypt==5.0.0` 组合有已知版本探测不兼容（bcrypt≥4.1 移除 `__about__`），但全仓 grep 无任何 `passlib/CryptContext` 代码引用，仅依赖声明残留——后续可考虑从 pyproject 移除 passlib[bcrypt]；c) Dockerfile builder 的 `cargo`/`rustc` 或可精简（锁定版本关键包均有 wheel：ezdwg 0.12.7 abi3 manylinux、3.11 dry-run 全 wheel），待有 docker 环境时验证后再做；d) `.venv-webapi.bak` 待用户确认后删除；e) CI 的 dev 工具（pytest/httpx 等）仍 `pip install` 不带版本，与"单一来源"目标不一致，另行处理；f) GitHub Actions 实跑待 push。
 
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
