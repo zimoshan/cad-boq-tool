@@ -252,6 +252,13 @@
   - 验收：① PG job 中 `test_alembic_cli.py` 3 个 case 全绿且非 skip（`-rs` 输出可见）；② SQLite job 行为不回退；③ `uv run pytest tests/test_alembic_cli.py -v` 本机通过。
   - 验收回填（2026-12-01，commit `1beb8d7`）：① run（main `1beb8d7`）postgis 任务日志逐条 **PASSED**×3（upgrade head 断言 entity/boq_item/sys_user/negative_sample 落库、downgrade base 断言回滚、current==head）✅；② 本机无 PG → fixture skip，全量 358 passed 不回退 ✅；③ ruff check/format 全过 ✅。实现为方案一：env.py URL 优先级 `ALEMBIC_SQLALCHEMY_URL` > settings，测试在 job 服务器上建一次性临时库并负责删除。
 
+- [ ] **R-9 Casbin 权限检查失败时放行（fail-open），启用登录前必须改为失败即拒绝** ｜ P1 ｜ ⬜
+  - 现状（2026-12-01，Workbench 清理时复核发现）：`webapi/auth/casbin_rbac.py` 的 `CasbinRBAC.check` 在 `enforce` 抛出任何异常时 `return True`（注释"失败时放行（no_login 模式友好）"），且不记日志（该文件没有 logger）。唯一调用点是 `webapi/auth/decorators.py` 的 `requires`（第 40 行），而 `requires` 在 `AUTH_MODE=no_login`（当前默认）下已先行直接放行，所以**现状无实际影响**；一旦启用 `AUTH_MODE=login`，策略文件损坏、model 缺失、enforcer 初始化失败等任何异常都会变成"所有人都有权限"，且无日志可查。R-3 清理"裸 `except Exception: pass`"时把 casbin 算作其中 1 处，但这一处是 `return True` 而非 `pass`，R-3 的 grep 验收抓不到，实际未改。
+  - 待测试确认：文件头与 `check` 的 docstring 写"空策略 = 所有权限通过"，但 model 为 `some(where (p.eft == allow))`，按 Casbin 语义空策略下 `enforce` 应返回 False（默认拒绝）。两者不一致；本条目登记时未实际运行验证，由验收 ① 的测试确认并改正文档注释。
+  - 方案：`check` 捕获异常时 `logger.exception(...)` 并 `return False`（失败即拒绝）；`get_enforcer` 初始化失败同样拒绝；no_login 的便利已由 `requires` 的 no_login 分支提供，不靠这里放行；登录模式启动时自检策略文件与 model 能加载，加载失败则拒绝启动；改正文件头与 docstring 对空策略的描述。
+  - 验收：① 单测记录空策略下 `rbac.check` 的实际返回值，文档注释与之一致；② 单测：monkeypatch `enforce` 抛异常，`rbac.check` 返回 False 且有 ERROR 日志；③ 单测：`AUTH_MODE=login` 下 enforcer 异常时受保护端点返回 403，而不是放行；④ `AUTH_MODE=no_login` 行为不变（现有 `test_requires_passes_in_no_login_mode` 仍通过）；⑤ webapi 内 `except Exception:` 之后 `return True` 或 `pass` 的吞异常写法 = 0（grep）。
+  - 时机：**在 Phase 1 把 `AUTH_MODE` 切到 `login` 之前必须完成**；不影响当前 no_login 阶段。
+
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
 ---
