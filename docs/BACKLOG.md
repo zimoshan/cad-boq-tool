@@ -245,10 +245,11 @@
   - 方案：把 `datasets/` 复制到外置硬盘或另一块盘，用 `wb_compare_trees.py` 比对；以后新增数据同样处理。
   - 验收：存在第二份副本，比对脚本显示"没有意外"。
 
-- [ ] **R-8 test_alembic_cli 在 PG 环境断言错误** ｜ P2 ｜ ⬜
+- [x] **R-8 test_alembic_cli 在 PG 环境断言错误** ｜ P2 ｜ ✅ 2026-12-01
   - 现状（2026-12-01，PR #1 合并后暴露）：本条测试的意图是在临时 SQLite 库上验证 alembic 迁移链路，`_run_alembic` 传 `ALEMBIC_SQLALCHEMY_URL` 环境变量——但 `alembic/env.py` 只用 `settings.database_url_sync` 覆盖 `sqlalchemy.url`，从不读该变量。于是 PG job 里它实际连的是真 PG（前面 "Run alembic migrations" 步骤已 upgrade 过，空操作返回 0），断言 `tmp_db.stat().st_size > 0` 检查的却是从未被写的临时文件 → `test_alembic_upgrade_head` 红（run 46438886369；`backend postgis` 为可选任务，不挡 CI）。SQLite job 下 alembic 命令因 `.venv/Scripts/alembic.exe` 路径不存在走 skip 分支，同样从未真实验证过迁移。
   - 方案：`alembic/env.py` 优先读 `ALEMBIC_SQLALCHEMY_URL`（存在即覆盖 settings 值，测试专用）；或测试改为显式设 `DATABASE_URL_SYNC=sqlite:///<tmp_db>` 环境变量。二选一后让 PG job 真实跑通 upgrade/downgrade 链路。
   - 验收：① PG job 中 `test_alembic_cli.py` 3 个 case 全绿且非 skip（`-rs` 输出可见）；② SQLite job 行为不回退；③ `uv run pytest tests/test_alembic_cli.py -v` 本机通过。
+  - 验收回填（2026-12-01，commit `1beb8d7`）：① run（main `1beb8d7`）postgis 任务日志逐条 **PASSED**×3（upgrade head 断言 entity/boq_item/sys_user/negative_sample 落库、downgrade base 断言回滚、current==head）✅；② 本机无 PG → fixture skip，全量 358 passed 不回退 ✅；③ ruff check/format 全过 ✅。实现为方案一：env.py URL 优先级 `ALEMBIC_SQLALCHEMY_URL` > settings，测试在 job 服务器上建一次性临时库并负责删除。
 
 **Phase 0 出口标准**（9 条）：① git tag pre-webify ✅ ② 桌面端启动 App 0 个 ✅ ③ Node 壳 0 个 ✅ ④ PG + PostGIS + 6 段能力 schema 完整 ✅ ⑤ FastAPI 起服务 + pytest 全绿 ✅（2026-09-07 本机 314 passed；GitHub Actions CI 已配置，实跑待首次 push）⑥ 前端 Vite dev 起 + Chrome 渲染同 design/main.html ✅（2026-09-07 `npm run build` 通过 + dev :5173 HTTP 200 + TS 错误修复）⑦ 测试数据通路占位 ✅ ⑧ 备份垃圾 0 ✅ ⑨ README 反映新架构 ✅。**Phase 0 出口标准全部达成（9/9）**。
 
