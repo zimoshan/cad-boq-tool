@@ -241,10 +241,12 @@
   - 验收回填：① 护栏测试 `tests/test_runtime_config_guards.py::test_requirements_txt_matches_uv_lock` + `::test_requirements_txt_starlette_above_cve` 通过，requirements.txt 中 starlette==0.46.2 ≥ 0.40.0 ✅；② CI/Docker 均消费同一份 lock 导出（Dockerfile 注释更新；CI 的 uv 固定 0.12.3——export 输出格式随 uv 版本变化，防止假红；**镜像未实跑构建——本机无 docker**）；导出文件另经 `pip install --dry-run` 在 Python 3.11/win_amd64 验证全部 67 包可解析、wheel 可下载、无冲突 ✅；③ 统一环境 `.venv` 全量 `pytest tests/ -q` = 358 passed（基线 356 + 新增护栏 2，无新增失败）✅；④ 负样本验证：人为把 starlette 改回 0.38.6，护栏 2 条立即红 ✅。ruff check / format 全过。
   - 遗留：a) `openai` 1.x→3.8.0 大版本，调用点（`app/llm/embeddings.py`、`app/takeoff/llm_backends.py`、`app/llm/settings.py`）API 存在且静态验证 `chat.completions.create` / `embeddings.create` 可调用，但**未经运行时（真实 API）验证**（测试不覆盖 LLM 实调路径）；b) `passlib==1.7.4` + `bcrypt==5.0.0` 组合有已知版本探测不兼容（bcrypt≥4.1 移除 `__about__`），但全仓 grep 无任何 `passlib/CryptContext` 代码引用，仅依赖声明残留——后续可考虑从 pyproject 移除 passlib[bcrypt]；c) Dockerfile builder 的 `cargo`/`rustc` 或可精简（锁定版本关键包均有 wheel：ezdwg 0.12.7 abi3 manylinux、3.11 dry-run 全 wheel），待有 docker 环境时验证后再做；d) `.venv-webapi.bak` 待用户确认后删除；e) CI 的 dev 工具（pytest/httpx 等）仍 `pip install` 不带版本，与"单一来源"目标不一致，另行处理；f) GitHub Actions 实跑待 push。
 
-- [ ] **R-7 datasets 备份（仅剩一份）** ｜ P1 ｜ ⬜
+- [x] **R-7 datasets 备份（仅剩一份）** ｜ P1 ｜ ✅ 2026-12-01
   - 现状（2026-11-30）：D 盘原目录已删除，`datasets/`（489 个文件、7.26 GB）只剩 `C:\Users\Solomon\Workbench\Projects\cad-boq-tool\datasets\` 这一份；它在 `.gitignore` 里（`/datasets`），也被 Workbench 备份脚本排除，不在 OneDrive 备份里。删除前两份已逐文件 SHA-256 核对一致（11-27）。
   - 方案：把 `datasets/` 复制到外置硬盘或另一块盘，用 `wb_compare_trees.py` 比对；以后新增数据同样处理。
   - 验收：存在第二份副本，比对脚本显示"没有意外"。
+  - 验收回填（2026-12-01）：第二份副本已放入 D 盘的 OneDrive 机构账号同步目录，根目录下 `lbh\`（用户选择“保留在 OneDrive”）。`robocopy /E /COPY:DAT` 复制 489 个文件、7.261 GiB、失败 0；`wb_compare_trees.py`（逐文件 SHA-256，未加 `--size-only`）结果：一致 489、ONLY-IN 0、DIFFERENT 0、UNREADABLE 0，“没有意外” ✅。过程记录见 Workbench `docs/audit/2026-12-01_清理记录.md` C-24、C-25。
+  - 遗留：a) 副本在 OneDrive 同步目录，**云端同步是否已完成未确认**（以任务栏 OneDrive 状态为准）；b) 一次性复制，**不是自动镜像**，datasets 以后新增或修改的文件需要重新复制并比对；c) 数据放在机构账号，是否合规由用户自行判断；d) 该副本与原件同在本机 D 盘 / C 盘，是否位于不同物理磁盘未确认，不能当作离线备份。
 
 - [x] **R-8 test_alembic_cli 在 PG 环境断言错误** ｜ P2 ｜ ✅ 2026-12-01
   - 现状（2026-12-01，PR #1 合并后暴露）：本条测试的意图是在临时 SQLite 库上验证 alembic 迁移链路，`_run_alembic` 传 `ALEMBIC_SQLALCHEMY_URL` 环境变量——但 `alembic/env.py` 只用 `settings.database_url_sync` 覆盖 `sqlalchemy.url`，从不读该变量。于是 PG job 里它实际连的是真 PG（前面 "Run alembic migrations" 步骤已 upgrade 过，空操作返回 0），断言 `tmp_db.stat().st_size > 0` 检查的却是从未被写的临时文件 → `test_alembic_upgrade_head` 红（run 46438886369；`backend postgis` 为可选任务，不挡 CI）。SQLite job 下 alembic 命令因 `.venv/Scripts/alembic.exe` 路径不存在走 skip 分支，同样从未真实验证过迁移。
