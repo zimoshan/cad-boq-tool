@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -18,9 +19,13 @@ from webapi.auth.models import SysDict, SysMenu, SysRole, SysUser, SysUserRole
 
 config = context.config
 
-# 用 settings.database_url_sync 覆盖 alembic.ini
-settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url_sync)
+# sqlalchemy.url 优先级（R-8，2026-12-01）：
+# 1. ALEMBIC_SQLALCHEMY_URL —— 迁移链集成测试显式覆盖（tests/test_alembic_cli.py，一次性临时库）
+# 2. settings.database_url_sync —— 常规部署/运维路径（env 变量或默认 SQLite）
+config.set_main_option(
+    "sqlalchemy.url",
+    os.environ.get("ALEMBIC_SQLALCHEMY_URL") or get_settings().database_url_sync,
+)
 
 # 日志
 if config.config_file_name is not None:
