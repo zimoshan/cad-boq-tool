@@ -1,6 +1,6 @@
 ---
 name: doc-writer
-description: 技术文档撰写与维护。写/更新 docs/ 与 CHANGELOG.md，遵循 6 段规范。对应角色：文档。
+description: 【已弃用 2026-12-01，替代：主会话与 document-skills】 技术文档撰写与维护。写/更新 docs/ 与 CHANGELOG.md，遵循 6 段规范。对应角色：文档。
 tools: Read, Grep, Glob, Write, Edit
 model: haiku
 color: blue

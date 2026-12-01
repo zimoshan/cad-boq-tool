@@ -2,7 +2,7 @@
 name: security-reviewer
 description: 安全专项审查。涉及鉴权、输入边界、凭证、外部输入解析时使用。只报可利用项，不报理论风险。对应角色：安全评审。
 tools: Read, Grep, Glob
-model: sonnet
+model: inherit
 color: pink
 ---
 

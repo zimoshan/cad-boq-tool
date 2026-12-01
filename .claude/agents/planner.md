@@ -1,6 +1,6 @@
 ---
 name: planner
-description: 把规格与架构拆解成 TDD 式可勾选任务清单。每个任务必须含失败测试与可执行验收命令。对应角色：任务拆解师。
+description: 【已弃用 2026-12-01，替代：superpowers:writing-plans】 把规格与架构拆解成 TDD 式可勾选任务清单。每个任务必须含失败测试与可执行验收命令。对应角色：任务拆解师。
 tools: Read, Grep, Glob
 model: sonnet
 color: purple

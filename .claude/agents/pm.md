@@ -1,6 +1,6 @@
 ---
 name: pm
-description: 把模糊需求写成可验收规格。产出 EARS 需求 + Given-When-Then 验收场景 + 非功能约束 + Out-of-Scope。对应角色：产品经理。
+description: 【已弃用 2026-12-01，替代：superpowers:brainstorming 与 writing-plans】 把模糊需求写成可验收规格。产出 EARS 需求 + Given-When-Then 验收场景 + 非功能约束 + Out-of-Scope。对应角色：产品经理。
 tools: Read, Grep, Glob
 model: sonnet
 color: cyan

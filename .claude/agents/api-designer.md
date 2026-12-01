@@ -2,7 +2,7 @@
 name: api-designer
 description: 为 cad-boq-tool 设计 FastAPI 路由与 Pydantic schema。当新增或修改 Web API、定义请求/响应模型、把 app/ 业务层能力暴露为 HTTP 端点时使用。强制校验同步 SQLite × FastAPI 的阻塞陷阱与长任务入队规则。
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: inherit
 ---
 
 # api-designer · cad-boq-tool Web API 设计

@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: 发布交付管理。提交、建 PR、看 CI、合并、打标签。全程用 gh CLI，严禁 GitHub MCP。对应角色：发布管理。
+description: 【已弃用 2026-12-01，替代：superpowers:finishing-a-development-branch】 发布交付管理。提交、建 PR、看 CI、合并、打标签。全程用 gh CLI，严禁 GitHub MCP。对应角色：发布管理。
 tools: Read, Grep, Glob, Bash
 model: sonnet
 color: yellow

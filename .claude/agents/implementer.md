@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: 并行开发执行者。仅在 worktree 隔离的并行场景下派生，每个实例只负责一个独立切片。对应角色：开发。
+description: 【已弃用 2026-12-01，替代：superpowers:subagent-driven-development】 并行开发执行者。仅在 worktree 隔离的并行场景下派生，每个实例只负责一个独立切片。对应角色：开发。
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 color: green

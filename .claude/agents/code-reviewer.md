@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: 专家级代码审查。代码变更后主动调用，对照规范检查正确性、安全、性能、可维护性。对应角色：评审。
+description: 【已弃用 2026-12-01，替代：superpowers:requesting-code-review】 专家级代码审查。代码变更后主动调用，对照规范检查正确性、安全、性能、可维护性。对应角色：评审。
 tools: Read, Grep, Glob, Bash
 model: sonnet
 color: red

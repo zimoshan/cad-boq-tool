@@ -1,6 +1,6 @@
 ---
 name: architect
-description: 架构设计与技术选型。产出组件划分、数据流与 ADR 决策表。跨模块改动、引入新组件、有取舍时使用。对应角色：架构师。
+description: 【已弃用 2026-12-01，替代：superpowers:brainstorming】 架构设计与技术选型。产出组件划分、数据流与 ADR 决策表。跨模块改动、引入新组件、有取舍时使用。对应角色：架构师。
 tools: Read, Grep, Glob, Bash
 model: opus
 color: purple

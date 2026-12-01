@@ -1,6 +1,6 @@
 ---
 name: tester
-description: 运行测试套件/类型检查/lint，只回汇总与失败详情，不回全部原始输出。改完代码或提交前使用。对应角色：测试。
+description: 【已弃用 2026-12-01，替代：superpowers:verification-before-completion】 运行测试套件/类型检查/lint，只回汇总与失败详情，不回全部原始输出。改完代码或提交前使用。对应角色：测试。
 tools: Read, Grep, Glob, Bash
 model: haiku
 color: green

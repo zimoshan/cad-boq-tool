@@ -2,7 +2,7 @@
 name: boq-verifier
 description: 只读复核 cad-boq-tool 的"图纸提取工程量 ↔ Excel BOQ 清单"一致性。当用户请求核对工程量、比对 BOQ、复核反写结果、跨专业汇总校验时使用。
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: inherit
 ---
 
 <!-- 只读复核：Bash 仅用于对单据/图纸做只读查询类脚本（如 python 解析 dwg/dxf 核对数量），不得修改代码或写文件。 -->

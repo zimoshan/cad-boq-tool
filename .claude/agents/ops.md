@@ -1,6 +1,6 @@
 ---
 name: ops
-description: 运维分析与事件复盘。分析线上事件、写 RCA、把结论回流成规格或常驻原则。对应角色：运维。
+description: 【已弃用 2026-12-01，替代：无直接替代（RCA 框架待提取为 Core 模板）】 运维分析与事件复盘。分析线上事件、写 RCA、把结论回流成规格或常驻原则。对应角色：运维。
 tools: Read, Grep, Glob, Bash
 model: sonnet
 color: orange

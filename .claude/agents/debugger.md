@@ -1,6 +1,6 @@
 ---
 name: debugger
-description: 定位错误根因并给出修复方案。测试失败、运行时异常、诡异 bug 时使用。
+description: 【已弃用 2026-12-01，替代：superpowers:systematic-debugging】 定位错误根因并给出修复方案。测试失败、运行时异常、诡异 bug 时使用。
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 color: orange

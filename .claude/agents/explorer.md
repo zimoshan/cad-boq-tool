@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: 只读探索代码库结构、查找定义与调用关系。当需要理解某个模块、定位文件或全局搜索符号时使用。对应角色：分析员。
+description: 【已弃用 2026-12-01，替代：Superpowers 子代理与全局 delegation 规则】 只读探索代码库结构、查找定义与调用关系。当需要理解某个模块、定位文件或全局搜索符号时使用。对应角色：分析员。
 tools: Read, Grep, Glob, Bash
 model: haiku
 color: blue
