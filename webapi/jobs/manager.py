@@ -175,6 +175,25 @@ class JobManager:
             from datetime import datetime
 
             job.finished_at = datetime.now()
+            await self._persist(job)
+
+    async def _persist(self, job: Job) -> None:
+        """R-2：终态写 job_record（同步 SQLite 走工作线程，不阻塞事件循环）。
+
+        持久化失败不影响 Job 本身状态，只记日志。
+        """
+
+        def _write() -> None:
+            from app.db import save_job_record
+
+            save_job_record(job.to_dict())
+
+        try:
+            import anyio.to_thread
+
+            await anyio.to_thread.run_sync(_write)
+        except Exception:
+            logger.exception("job_record 持久化失败（job_id=%s）", job.id)
 
 
 # ---------- 单例 ----------

@@ -214,8 +214,9 @@
   - 现状：app 业务层同步 sqlite3 写 `~/.cad-boq-tool/projects.db`；webapi 默认连 PG（asyncpg）→ 两库各写各的，绑定候选/提取/算量结果在 PG 部署下读不到。ADR-02（SQLite）与 §6 技术栈（PG）互相矛盾。
   - 方案（性能需求最小）：运行时**只用一个 SQLite 文件**，webapi 默认 `sqlite+aiosqlite:///<DB_PATH>` 与业务层共用；连接时统一 `journal_mode=WAL` + `busy_timeout` + `foreign_keys=ON`；PG/PostGIS 降为 compose 可选 profile（`with-pg`），不再是默认依赖；`app/db.py` 补 `negative_sample` 表；ADR-02 / §6 技术栈同步改写。理由：单用户局域网、单进程，SQLite WAL 读并发足够，省掉 PG 容器（约 200–500MB 常驻内存）和跨库同步。
   - 验收：① 未设 `DATABASE_URL` 时 webapi 与 app 指向同一文件（单测断言路径一致）；② 业务层写入的 binding_candidate 可经 `GET /api/binding/candidates` 读出（集成测试，真实 SQLite）；③ `docker compose up` 默认不启动 postgis；④ ADR-02 与 §6 无矛盾。
-- [ ] **R-2 CPU/LLM 任务移出事件循环 + Job 状态落库** ｜ P0 ｜ 🚧 2026-11-30 进展回填
+- [x] **R-2 CPU/LLM 任务移出事件循环 + Job 状态落库** ｜ P0 ｜ ✅ 2026-12-01
   - 进展（2026-11-30 核销检查）：主体已落地——`webapi/services/base.py` `run_sync`（anyio.to_thread）接入 binding/boq 等服务（commit `4673974`）；`job_record` 表建表于 `app/db.py`（含 idx_job_status）。**验收① grep 直接调用为 0 与全量测试已过；验收②（长任务期 /api/health <200ms）与③（重启后查历史 job）尚无专门测试**，待补测后关账。
+  - 验收回填（2026-12-01 补测）：核销检查发现 `job_record` 只建了表、全仓无读写方——持久化从未接线。补全：`app/db.py` `save_job_record`/`get_job_record`（INSERT OR REPLACE 幂等）；`JobManager._execute` 终态经 anyio 线程落库（失败仅记日志不影响 Job）；`GET /api/jobs/{id}` 内存 miss 回落历史表（响应带 `persisted=true`）。新增 `tests/test_r2_guards.py` 4 例：① run_sync 型长任务期间 /health 连续 5 次 <200ms + 心跳法双向验证（run_sync 版心跳不断 / 直调版停跳，证明测试能检出阻塞）；② COMPLETED 自动落 job_record + 模拟重启后端点回落 200/404。全量 **362 passed**，ruff check/format 按 CI 同口径全过。
   - 现状：service 层 async 函数内同步调用 matcher/reviewer/takeoff，阻塞事件循环；webapi 内 to_thread/ProcessPool 0 处；Job 只在内存。
   - 方案：webapi service 调用同步业务函数一律经 `anyio.to_thread.run_sync`（业务层 `threading.local` 连接天然按线程隔离）；JobManager 执行同步任务同样走线程；Job 终态写 SQLite `job_record` 表，重启后可查历史。
   - 验收：① webapi/services 中对 app 同步重函数的直接调用为 0（grep 检查）；② 测试：长任务运行期间 `/api/health` 响应 <200ms；③ 重启后 `GET /api/jobs/{id}` 可查已完成 job。

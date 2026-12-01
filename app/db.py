@@ -1964,6 +1964,55 @@ def list_negative_samples(project_id: int, method: str | None = None, limit: int
         return [dict(r) for r in conn.execute(sql, args).fetchall()]
 
 
+def save_job_record(job_dict: dict) -> None:
+    """R-2（2026-12-01 补全）：Job 终态落库（INSERT OR REPLACE，幂等）。
+
+    job_dict 来自 Job.to_dict()；payload 已排除 __func__ 等内部键。
+    失败直接抛异常，由调用方（JobManager）决定处理方式。
+    """
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO job_record(id, name, status, payload_json, result_json, error,"
+            " progress_json, created_by, created_at, started_at, finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                job_dict["id"],
+                job_dict.get("name", ""),
+                job_dict.get("status", ""),
+                json.dumps(job_dict.get("payload") or {}, ensure_ascii=False),
+                json.dumps(job_dict.get("result"), ensure_ascii=False),
+                job_dict.get("error", ""),
+                json.dumps(job_dict.get("progress") or {}, ensure_ascii=False),
+                job_dict.get("created_by", "sysadmin"),
+                job_dict.get("created_at", ""),
+                job_dict.get("started_at"),
+                job_dict.get("finished_at"),
+            ),
+        )
+
+
+def get_job_record(job_id: str) -> dict | None:
+    """R-2：读持久化的 Job 记录（进程重启后历史可查），无则 None。"""
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM job_record WHERE id=?", (job_id,)).fetchone()
+    if row is None:
+        return None
+    rec = dict(row)
+    return {
+        "id": rec["id"],
+        "name": rec["name"],
+        "status": rec["status"],
+        "payload": json.loads(rec["payload_json"] or "{}"),
+        "result": json.loads(rec["result_json"] or "null"),
+        "error": rec["error"],
+        "progress": json.loads(rec["progress_json"] or "{}"),
+        "created_by": rec["created_by"],
+        "created_at": rec["created_at"],
+        "started_at": rec["started_at"],
+        "finished_at": rec["finished_at"],
+        "persisted": True,  # 区分历史回落与内存实时状态
+    }
+
+
 def supersede_candidates(engineering_object_id: int, exclude_cid: int = None) -> None:
     """同一工程对象的旧 PENDING 候选置 SUPERSEDED（新候选生成时调用）"""
     with get_conn() as conn:

@@ -60,6 +60,13 @@ async def cleanup_jobs(keep_completed: int = 50) -> dict:
 async def get_job(job_id: str) -> dict:
     job = job_manager.get(job_id)
     if not job:
+        # R-2：内存没有（如进程重启）→ 回落查 job_record 历史表
+        from app.db import get_job_record
+        from webapi.services.base import run_sync
+
+        record = await run_sync(get_job_record, job_id)
+        if record:
+            return record
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
     return job.to_dict()
 
